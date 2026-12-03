@@ -54,7 +54,7 @@ src/
 prisma/              Esquema y migraciones (las de RLS se escriben a mano).
 docker/postgres/     Roles y base para desarrollo y CI.
 test/                Pruebas de aislamiento contra PostgreSQL.
-docs/adr/            Decisiones (0009 a 0015).
+docs/adr/            Decisiones (0009 a 0018).
 ```
 
 Compañías, negocios, sedes y usuarios viven en Axeda (esquema `auth`); el frontend los administra con
@@ -219,7 +219,7 @@ teléfono (`@phone.invalid`) no se manda nada.
   `checkInCodeExpired`, decididos al entrar. En descanso o festivo no hay retardo.
 - **Horas extra**: cada jornada trae `overtime` (null sin horario) con `extraMinutes`,
   `authorizedMinutes`, `unauthorizedMinutes` y la autorización; `inProgress` mientras sigue dentro.
-  No se autoriza después de la salida ni a uno mismo. Dobles y triples, después del 1 de enero.
+  No se autoriza después de la salida ni a uno mismo. Dobles y triples: ver ADR 0018.
 - **Días**: el panel trae `day` (`dayType`, `sunday`, `holidayName`, `workday`); cada día del
   calendario también, con `status: 'day-off'` en descansos y festivos sin jornada, sus justificaciones
   y totales de retardos, horas extra y domingos, descansos y festivos trabajados. El Excel suma esas
@@ -252,6 +252,35 @@ teléfono (`@phone.invalid`) no se manda nada.
 - Excel: "Por revisar" trae solo lo pendiente; columnas nuevas "Revisado" y "Corregida".
 - Prueba manual en Windows: `scripts/prueba-correcciones.ps1`.
 
+### Jornada: dobles y triples, semana de nómina y comisiones (ADR 0018)
+
+| Ruta                                         | Permiso             | Qué hace                                                                 |
+| -------------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
+| `GET /sites/:siteId/overtime/week?date=`     | `attendance:read`   | Horas extra de la semana de nómina, en dobles y triples, por persona     |
+| `GET /companies/:companyId/settings`         | `site:read`         | Ajustes de nómina de la compañía (`payrollWeekStart`, lunes por omisión) |
+| `PUT /companies/:companyId/settings`         | `settings:manage`   | Cambia `{ payrollWeekStart }` (0 = domingo ... 6 = sábado)               |
+| `POST /sites/:siteId/commissions`            | `commission:assign` | Marca en comisión `{ userId, workDate?, startsAt, endsAt?, reason }`     |
+| `POST /sites/:siteId/commissions/:id/cancel` | `commission:assign` | Cancela con `{ reason }` (no se borra)                                   |
+| `GET /sites/:siteId/commissions?date=`       | `attendance:read`   | Comisiones del día, vigentes y canceladas                                |
+
+- **Dobles y triples** (regla 15): por persona y semana de nómina, en todas las sedes de la compañía,
+  dobles hasta 3 horas por día y 9 por semana; el resto, triples. Cuentan todas las horas extra
+  trabajadas, autorizadas o no (se pagan igual). Solo minutos, nunca dinero.
+- **Aviso de tope**: al registrar o corregir una salida, si a la persona le quedan 60 minutos dobles o
+  menos en la semana se crea un aviso `overtime-limit` con `detail: ['near']`; si ya tiene triples,
+  `['reached']`. Uno por persona y semana (`workDate` es el inicio de la semana); sube de nivel, no se
+  repite.
+- **Comisiones** (regla 11): el líder (no el encargado) marca a un trabajador de su sede; una vigente
+  por persona y día, hasta 7 días antes o después. Una comisión desde el inicio del turno excusa el
+  retardo (`late: false`, `lateExcused: true`; lo registrado al entrar se conserva). Sin jornada, el
+  panel la muestra como `status: 'commission'` (no falta) y el calendario igual (`commissionDays`).
+  En comisión hasta el cierre, la salida anticipada no pide motivo ni va a revisión. Errores:
+  `TEMPORA_COMMISSION_INVALID`, `TEMPORA_COMMISSION_EXISTS`, `TEMPORA_COMMISSION_NOT_FOUND`,
+  `TEMPORA_COMMISSION_CANCELLED`.
+- Excel: columnas "Extra dobles", "Extra triples", "Comisión" y "Días en comisión sin jornada", y una
+  hoja "Comisiones".
+- Prueba manual en Windows: `scripts/prueba-nomina.ps1`.
+
 ### Producción y alta del piloto (ADR 0016)
 
 Guía completa en [`docs/runbooks/produccion.md`](docs/runbooks/produccion.md): roles de Postgres,
@@ -281,8 +310,8 @@ desde un origen que no está en la lista reciben 403.
 
 - Jornada: cambio de sede del trabajador con historial y aviso al líder (regla 14), cuando se defina
   cómo se asignan sedes en Axeda.
-- Después del 1 de enero: horas extra dobles y triples, disputa de justificaciones con RH, comisiones
-  (regla 11), descansos por cuadrilla, notificaciones push (saldrán de los avisos de ADR 0015).
+- Disputa de justificaciones con RH, descansos por cuadrilla, notificaciones push (saldrán de los
+  avisos de ADR 0015) y exportación a PDF.
 
 - WhatsApp con Meta como canal principal (Twilio queda de respaldo), cuando esté la cuenta aprobada.
 - Contadores de intentos en la base, para poder correr más de una instancia.

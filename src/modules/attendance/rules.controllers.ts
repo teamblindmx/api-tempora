@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -28,6 +29,13 @@ import {
   JustificationQueryDto,
   OvertimeAuthorizationDto,
   OvertimeDayDto,
+  OvertimeWeekDto,
+  CompanySettingsDto,
+  AssignCommissionDto,
+  CancelCommissionDto,
+  CommissionDto,
+  CommissionListDto,
+  UpdateCompanySettingsDto,
   RejectJustificationDto,
   StatutoryHolidaysDto,
   SubmitJustificationDto,
@@ -35,12 +43,18 @@ import {
 import { HolidaysService } from './holidays.service.js';
 import { JustificationService } from './justification.service.js';
 import { OvertimeService } from './overtime.service.js';
+import { OvertimeWeekService } from './overtime-week.service.js';
+import { SettingsService } from './settings.service.js';
+import { CommissionService } from './commission.service.js';
 
 /** Horas extra (regla 9): el líder autoriza antes o en vivo, y cierra la jornada abierta. */
 @ApiTags('horas extra')
 @Controller('sites/:siteId/overtime')
 class OvertimeController {
-  constructor(private readonly overtime: OvertimeService) {}
+  constructor(
+    private readonly overtime: OvertimeService,
+    private readonly overtimeWeek: OvertimeWeekService,
+  ) {}
 
   /**
    * Autoriza horas extra a un trabajador de la sede para un día (hoy por omisión): hasta `until`, o
@@ -60,6 +74,18 @@ class OvertimeController {
   @ZodResponse({ type: OvertimeAuthorizationDto })
   close(@Param('siteId') _siteId: string, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.overtime.close(id);
+  }
+
+  /**
+   * Horas extra de la semana de nómina que contiene `?date=` (hoy por omisión), separadas en dobles
+   * y triples (regla 15), de quienes tienen jornada en la sede. Sirve para ver, antes de autorizar,
+   * cuántas dobles le quedan a alguien.
+   */
+  @Get('week')
+  @RequirePermission(PERMISSIONS.attendanceRead, { site: 'siteId' })
+  @ZodResponse({ type: OvertimeWeekDto })
+  week(@Param('siteId') _siteId: string, @Query() query: DayQueryDto) {
+    return this.overtimeWeek.week(query.date);
   }
 
   /** Autorizaciones del día (`?date=`), con la jornada y sus minutos. */
@@ -184,4 +210,72 @@ class HolidaysController {
   }
 }
 
-export const RULES_CONTROLLERS = [OvertimeController, JustificationController, HolidaysController];
+/** Comisiones (regla 11, ADR 0018): el líder marca a alguien "en comisión" con motivo y hora. */
+@ApiTags('comisiones')
+@Controller('sites/:siteId/commissions')
+class CommissionController {
+  constructor(private readonly commissions: CommissionService) {}
+
+  /**
+   * Marca a un trabajador de la sede en comisión desde `startsAt` (y hasta `endsAt`, o hasta el
+   * cierre). Cuenta como jornada trabajada: sin retardo ni falta. Una vigente por persona y día.
+   */
+  @Post()
+  @RequirePermission(PERMISSIONS.commissionAssign, { site: 'siteId' })
+  @ZodResponse({ status: 201, type: CommissionDto })
+  assign(@Param('siteId') _siteId: string, @Body() body: AssignCommissionDto) {
+    return this.commissions.assign(body);
+  }
+
+  /** Cancela una comisión con motivo: deja de contar, pero se conserva. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.commissionAssign, { site: 'siteId' })
+  @ZodResponse({ type: CommissionDto })
+  cancel(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: CancelCommissionDto,
+  ) {
+    return this.commissions.cancel(id, body.reason);
+  }
+
+  /** Comisiones del día (`?date=`), vigentes y canceladas. */
+  @Get()
+  @RequirePermission(PERMISSIONS.attendanceRead, { site: 'siteId' })
+  @ZodResponse({ type: CommissionListDto })
+  list(@Param('siteId') _siteId: string, @Query() query: DayQueryDto) {
+    return this.commissions.list(query.date);
+  }
+}
+
+/** Ajustes de nómina de la compañía (ADR 0018). */
+@ApiTags('ajustes')
+@Controller('companies/:companyId/settings')
+class SettingsController {
+  constructor(private readonly settings: SettingsService) {}
+
+  /** Los ajustes vigentes (los de omisión si nunca se cambiaron). */
+  @Get()
+  @RequirePermission(PERMISSIONS.siteRead, { company: 'companyId' })
+  @ZodResponse({ type: CompanySettingsDto })
+  get(@Param('companyId') _companyId: string) {
+    return this.settings.get();
+  }
+
+  /** Cambia el primer día de la semana de nómina (0 = domingo ... 6 = sábado). */
+  @Put()
+  @RequirePermission(PERMISSIONS.settingsManage, { company: 'companyId' })
+  @ZodResponse({ type: CompanySettingsDto })
+  update(@Param('companyId') _companyId: string, @Body() body: UpdateCompanySettingsDto) {
+    return this.settings.update(body);
+  }
+}
+
+export const RULES_CONTROLLERS = [
+  OvertimeController,
+  JustificationController,
+  HolidaysController,
+  SettingsController,
+  CommissionController,
+];

@@ -53,6 +53,12 @@ export const ATTENDANCE_ERRORS = {
   recordChanged: 'TEMPORA_RECORD_CHANGED',
   nothingToReview: 'TEMPORA_NOTHING_TO_REVIEW',
   noticeNotFound: 'TEMPORA_NOTICE_NOT_FOUND',
+  /** Semana 9: comisiones (regla 11, ADR 0018). */
+  commissionInvalid: 'TEMPORA_COMMISSION_INVALID',
+  /** Ya tiene una comisión vigente ese día: se cancela y se marca otra. */
+  commissionExists: 'TEMPORA_COMMISSION_EXISTS',
+  commissionNotFound: 'TEMPORA_COMMISSION_NOT_FOUND',
+  commissionCancelled: 'TEMPORA_COMMISSION_CANCELLED',
 } as const;
 
 /** Ubicación del teléfono al marcar. Se lee solo en ese momento (regla 5). */
@@ -130,7 +136,7 @@ export const OvertimeAuthorizationSchema = z.object({
 });
 export type OvertimeAuthorization = z.infer<typeof OvertimeAuthorizationSchema>;
 
-/** Horas extra de una jornada (regla 9). Solo minutos: dobles y triples, después del 1 de enero. */
+/** Horas extra de una jornada (regla 9). Dobles y triples son de la semana: GET .../overtime/week. */
 export const OvertimeSchema = z.object({
   /** Cierre oficial del turno de ese día. */
   scheduledEnd: z.iso.datetime(),
@@ -145,6 +151,23 @@ export const OvertimeSchema = z.object({
 });
 export type Overtime = z.infer<typeof OvertimeSchema>;
 
+export const CommissionSchema = z.object({
+  id: z.string(),
+  siteId: z.string(),
+  userId: z.string(),
+  workDate: z.string(),
+  startsAt: z.iso.datetime(),
+  /** Null: hasta el cierre del turno. */
+  endsAt: z.iso.datetime().nullable(),
+  reason: z.string(),
+  assignedBy: z.string(),
+  assignedAt: z.iso.datetime(),
+  /** Una comisión cancelada ya no cuenta, pero se conserva. */
+  cancelledAt: z.iso.datetime().nullable(),
+  cancelledBy: z.string().nullable(),
+  cancelReason: z.string().nullable(),
+});
+export type Commission = z.infer<typeof CommissionSchema>;
 export const AttendanceRecordSchema = z.object({
   id: z.string(),
   siteId: z.string(),
@@ -160,8 +183,13 @@ export const AttendanceRecordSchema = z.object({
   /** Quién registró una entrada manual, y por qué. */
   checkInBy: z.string().nullable(),
   checkInComment: z.string().nullable(),
-  /** Retardo (regla 10): pasó de la entrada oficial más la tolerancia de la sede, en día laborable. */
+  /**
+   * Retardo (regla 10): pasó de la entrada oficial más la tolerancia de la sede, en día laborable,
+   * y no lo excusa una comisión (regla 11).
+   */
   late: z.boolean(),
+  /** Al entrar contó como retardo, pero estaba en comisión desde el inicio del turno (ADR 0018). */
+  lateExcused: z.boolean(),
   /** Minutos después de la entrada oficial (0 si llegó antes). Null si la sede no tenía horario. */
   lateMinutes: z.number().int().nullable(),
   /** Entró con "Registrar entrada tardía" (código de hoy ya vencido). */
@@ -187,6 +215,8 @@ export const AttendanceRecordSchema = z.object({
   /** Última corrección de horas (el historial está en GET .../records/:id). */
   correctedAt: z.iso.datetime().nullable(),
   correctedBy: z.string().nullable(),
+  /** Comisión vigente de ese día (regla 11), si la hay. */
+  commission: CommissionSchema.nullable(),
   /** Null si la sede no tiene horario (sin cierre oficial no hay horas extra). */
   overtime: OvertimeSchema.nullable(),
 });
@@ -203,6 +233,8 @@ export class MyAttendanceDto extends createZodDto(
     record: AttendanceRecordSchema.nullable(),
     /** Jornadas anteriores sin salida: las corrige el líder. */
     pendingExits: z.array(AttendanceRecordSchema),
+    /** Si hoy está en comisión (regla 11), aunque aún no haya entrado. */
+    commission: CommissionSchema.nullable(),
   }),
 ) {}
 
@@ -235,15 +267,17 @@ export const PanelEntrySchema = z.object({
   person: PersonSchema,
   /** false: marcó en la sede ese día pero ya no está asignada a ella. */
   onRoster: z.boolean(),
-  /** missing: no ha entrado; o el estado de su jornada. */
-  status: z.enum(['missing', 'open', 'pending-exit', 'closed']),
+  /** missing: no ha entrado; commission: en comisión sin marcar (no es falta); o el estado de su jornada. */
+  status: z.enum(['missing', 'commission', 'open', 'pending-exit', 'closed']),
   /** Minutos después de la entrada oficial (0 si llegó antes). Null sin horario o sin entrada. */
   minutesAfterStart: z.number().int().nullable(),
-  /** Retardo registrado en su entrada. */
+  /** Retardo de su entrada (sin el que excusa una comisión). */
   late: z.boolean(),
   /** Entrada o salida registrada por el líder. */
   manual: z.boolean(),
   record: AttendanceRecordSchema.nullable(),
+  /** Su comisión de ese día (regla 11), si la hay. */
+  commission: CommissionSchema.nullable(),
 });
 
 export class SiteDayDto extends createZodDto(
@@ -260,6 +294,8 @@ export class SiteDayDto extends createZodDto(
       expected: z.number().int(),
       arrived: z.number().int(),
       missing: z.number().int(),
+      /** En comisión sin jornada marcada (regla 11). */
+      commission: z.number().int(),
       open: z.number().int(),
       closed: z.number().int(),
       pendingExit: z.number().int(),
@@ -315,9 +351,11 @@ export class CalendarDto extends createZodDto(
          * no-record: día laborable pasado sin jornada (falta, salvo que no estuviera dado de alta aún);
          * day-off: descanso o festivo sin jornada; future: aún no llega.
          */
-        status: z.enum(['open', 'pending-exit', 'closed', 'no-record', 'day-off', 'future']),
+        status: z.enum(['open', 'pending-exit', 'closed', 'commission', 'no-record', 'day-off', 'future']),
         ...DayInfoSchema.shape,
         record: AttendanceRecordSchema.nullable(),
+        /** Comisión vigente del día (regla 11). Con status "commission", cuenta como día trabajado. */
+        commission: CommissionSchema.nullable(),
         justifications: z.array(
           z.object({
             id: z.string(),
@@ -329,6 +367,8 @@ export class CalendarDto extends createZodDto(
     ),
     totals: z.object({
       daysWorked: z.number().int(),
+      /** Días en comisión sin jornada marcada: cuentan como trabajados (regla 11). */
+      commissionDays: z.number().int(),
       workedMinutes: z.number().int(),
       pendingExits: z.number().int(),
       needsReview: z.number().int(),
@@ -529,13 +569,20 @@ export class ReviewQueueDto extends createZodDto(
 export const NoticeSchema = z.object({
   id: z.string(),
   siteId: z.string(),
-  /** attendance-review: una jornada quedó por revisar; justification: llegó una justificación. */
-  kind: z.enum(['attendance-review', 'justification']),
+  /**
+   * attendance-review: una jornada quedó por revisar; justification: llegó una justificación;
+   * overtime-limit: alguien se acerca o llegó al tope de horas extra dobles de la semana (ADR 0018).
+   */
+  kind: z.enum(['attendance-review', 'justification', 'overtime-limit']),
   person: PersonSchema,
   workDate: z.string(),
   attendanceRecordId: z.string().nullable(),
   justificationId: z.string().nullable(),
-  /** Motivos de revisión pendientes, o el tipo de justificación (late, early-exit, absence). */
+  /**
+   * Motivos de revisión pendientes, el tipo de justificación (late, early-exit, absence) o, en
+   * overtime-limit, el nivel ("near" o "reached"). En overtime-limit, workDate es el inicio de la
+   * semana de nómina y attendanceRecordId la jornada que lo causó.
+   */
   detail: z.array(z.string()),
   createdAt: z.iso.datetime(),
   /** Última vez que cambió (una salida puede agregar motivos al mismo aviso). */
@@ -559,5 +606,94 @@ export class NoticeListDto extends createZodDto(
     open: z.number().int(),
     /** Los más recientes primero, hasta 200. */
     items: z.array(NoticeSchema),
+  }),
+) {}
+
+// ---------------------------------------------------------------------------------------------
+// Semana 9: dobles y triples, semana de nómina, comisiones (ADR 0018).
+
+export const CompanySettingsSchema = z.object({
+  companyId: z.string(),
+  /** Primer día de la semana de nómina: 0 = domingo ... 6 = sábado. Por omisión 1, lunes. */
+  payrollWeekStart: z.number().int(),
+  /** Null mientras no se haya cambiado nada (valen los de omisión). */
+  updatedAt: z.iso.datetime().nullable(),
+  updatedBy: z.string().nullable(),
+});
+export class CompanySettingsDto extends createZodDto(CompanySettingsSchema) {}
+export class UpdateCompanySettingsDto extends createZodDto(
+  z.object({ payrollWeekStart: z.number().int().min(0).max(6) }),
+) {}
+
+const OvertimeTotalsSchema = z.object({
+  /** Todo lo trabajado después del cierre oficial, autorizado o no (se paga igual). */
+  extraMinutes: z.number().int(),
+  authorizedMinutes: z.number().int(),
+  unauthorizedMinutes: z.number().int(),
+  /** Dobles: hasta 3 horas por día y 9 por semana (regla 15). */
+  doubleMinutes: z.number().int(),
+  /** Lo que pasa de esos topes. */
+  tripleMinutes: z.number().int(),
+});
+
+export const OvertimeWeekPersonSchema = z.object({
+  person: PersonSchema,
+  /** Días de la semana con jornada y horario, en cualquier sede de la compañía. */
+  days: z.array(
+    z.object({
+      date: z.string(),
+      siteId: z.string(),
+      /** La jornada sigue abierta: sus minutos se cuentan hasta ahora y pueden crecer. */
+      inProgress: z.boolean(),
+      ...OvertimeTotalsSchema.shape,
+    }),
+  ),
+  totals: OvertimeTotalsSchema,
+  /** Minutos dobles que le quedan en la semana (sin contar el tope de 3 horas del día). */
+  doubleRemainingMinutes: z.number().int(),
+  /** ok; near: le quedan 60 minutos dobles o menos; reached: ya tiene triples. */
+  limit: z.enum(['ok', 'near', 'reached']),
+});
+
+export class OvertimeWeekDto extends createZodDto(
+  z.object({
+    siteId: z.string(),
+    weekStart: z.string(),
+    weekEnd: z.string(),
+    payrollWeekStart: z.number().int(),
+    limits: z.object({
+      doublePerDayMinutes: z.number().int(),
+      doublePerWeekMinutes: z.number().int(),
+      nearLimitMinutes: z.number().int(),
+    }),
+    /** Quienes tienen jornada en la sede esa semana. Los de tope alcanzado primero. */
+    items: z.array(OvertimeWeekPersonSchema),
+  }),
+) {}
+
+export class CommissionDto extends createZodDto(CommissionSchema) {}
+
+export class AssignCommissionDto extends createZodDto(
+  z.object({
+    /** Trabajador de la sede. */
+    userId: z.string().min(1).max(128),
+    /** Día de jornada; sin él, el de `startsAt` en la zona de la sede. */
+    workDate: DateString.nullable().default(null),
+    /** Desde qué hora está en comisión (regla 11: "con motivo y hora"). */
+    startsAt: z.iso.datetime({ offset: true }),
+    /** Hasta qué hora; null: hasta el cierre del turno. */
+    endsAt: z.iso.datetime({ offset: true }).nullable().default(null),
+    reason: Reason,
+  }),
+) {}
+
+export class CancelCommissionDto extends createZodDto(z.object({ reason: Reason })) {}
+
+export class CommissionListDto extends createZodDto(
+  z.object({
+    siteId: z.string(),
+    date: z.string(),
+    /** Vigentes y canceladas del día. */
+    items: z.array(z.object({ person: PersonSchema, commission: CommissionSchema })),
   }),
 ) {}

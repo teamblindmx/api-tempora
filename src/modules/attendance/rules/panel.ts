@@ -8,8 +8,11 @@ import { addDays, type Shift, zonedTime } from './workday.js';
 
 const MIN = 60_000;
 
-/** Estado de una persona en un día del panel: aún no entra ("missing") o el de su jornada. */
-export type DayStatus = 'missing' | RecordStatus;
+/**
+ * Estado de una persona en un día del panel: aún no entra ("missing"), está en comisión sin haber
+ * marcado ("commission", regla 11: no es falta) o el de su jornada.
+ */
+export type DayStatus = 'missing' | 'commission' | RecordStatus;
 
 /** Minutos trabajados entre entrada y salida, o null si no hay salida. */
 export function workedMinutes(checkInAt: Date, checkOutAt: Date | null): number | null {
@@ -44,8 +47,10 @@ export interface PanelSummary {
   expected: number;
   /** Entraron (con o sin salida). */
   arrived: number;
-  /** Asignadas que no han entrado. */
+  /** Asignadas que no han entrado (sin contar a quien está en comisión). */
   missing: number;
+  /** En comisión sin jornada marcada: cuentan como trabajando (regla 11). */
+  commission: number;
   /** Siguen dentro. */
   open: number;
   closed: number;
@@ -60,6 +65,7 @@ export function summarize(rows: readonly PanelRow[]): PanelSummary {
     expected: 0,
     arrived: 0,
     missing: 0,
+    commission: 0,
     open: 0,
     closed: 0,
     pendingExit: 0,
@@ -70,6 +76,10 @@ export function summarize(rows: readonly PanelRow[]): PanelSummary {
     if (r.onRoster) s.expected++;
     if (r.status === 'missing') {
       s.missing++;
+      continue;
+    }
+    if (r.status === 'commission') {
+      s.commission++;
       continue;
     }
     s.arrived++;
@@ -94,14 +104,21 @@ export function monthDays(month: string): string[] {
 }
 
 /** Estado de un día en el calendario del trabajador. */
-export type CalendarStatus = RecordStatus | 'no-record' | 'future';
+export type CalendarStatus = RecordStatus | 'commission' | 'no-record' | 'future';
 
 /**
  * Un día sin jornada es "no-record", no "falta": la sede aún no tiene días de descanso ni
  * calendario laboral, así que no se puede saber si debía trabajar.
  */
-export function calendarStatus(date: string, today: string, record: RecordStatus | null): CalendarStatus {
+export function calendarStatus(
+  date: string,
+  today: string,
+  record: RecordStatus | null,
+  commission = false,
+): CalendarStatus {
   if (record) return record;
+  // Regla 11: un día en comisión sin jornada cuenta como trabajado, no como falta.
+  if (commission) return 'commission';
   return date > today ? 'future' : 'no-record';
 }
 

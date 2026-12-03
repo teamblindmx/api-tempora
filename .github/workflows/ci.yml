@@ -56,7 +56,7 @@ jobs:
       - name: Pruebas de aislamiento (PostgreSQL real)
         run: npm run test:e2e
 
- image:
+  image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
