@@ -49,3 +49,34 @@ export async function dayOf(
 ): Promise<DayInfo> {
   return (await daysOf(tx, companyId, site, date, date)).get(date)!;
 }
+
+/**
+ * Descansos de cada persona en la sede (regla 16, ADR 0020): los de su cuadrilla si está en una; si
+ * no, los de la sede. Son los de hoy: cambiar una cuadrilla cambia también cómo se ven los días pasados.
+ */
+export async function restDaysOf(
+  tx: TransactionClient,
+  companyId: string,
+  site: Pick<SiteRow, 'id' | 'restDays'>,
+  userIds: readonly string[],
+): Promise<Map<string, number[]>> {
+  const out = new Map<string, number[]>(userIds.map((u) => [u, site.restDays]));
+  if (userIds.length === 0) return out;
+  const rows = await tx.crewMember.findMany({
+    where: { companyId, siteId: site.id, userId: { in: [...new Set(userIds)] } },
+    include: { crew: { select: { restDays: true } } },
+  });
+  for (const m of rows) out.set(m.userId, m.crew.restDays);
+  return out;
+}
+
+/** La sede como la vive una persona: con sus días de descanso. */
+export async function siteFor<S extends Pick<SiteRow, 'id' | 'restDays'>>(
+  tx: TransactionClient,
+  companyId: string,
+  site: S,
+  userId: string,
+): Promise<S> {
+  const restDays = (await restDaysOf(tx, companyId, site, [userId])).get(userId)!;
+  return { ...site, restDays };
+}

@@ -11,8 +11,8 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module.js';
 import { createAuth } from '../auth/auth.js';
 import { mailerFromConfig } from '../auth/mail/from-config.js';
-import type { SmsSender } from '../auth/messaging.js';
-import { smsFromConfig } from '../auth/sms/from-config.js';
+import { type PhoneSender, phoneText } from '../auth/messaging.js';
+import { phoneFromConfig } from '../auth/sms/from-config.js';
 import { loadConfig } from '../config/config.js';
 import { PilotSchema, setupPilot } from './pilot.js';
 
@@ -39,11 +39,11 @@ const yes = (b: boolean) => (b ? 'creada' : 'ya existía');
 
 const config = loadConfig();
 const sent: { to: string; text: string }[] = [];
-const realSms = smsFromConfig(config);
-const sms: SmsSender = {
-  async send(to, text) {
-    sent.push({ to, text });
-    if (!linksOnly) await realSms.send(to, text);
+const realPhone = phoneFromConfig(config);
+const phone: PhoneSender = {
+  async send(to, message, prefer) {
+    sent.push({ to, text: phoneText(message) });
+    if (!linksOnly) await realPhone.send(to, message, prefer);
   },
 };
 const realMail = mailerFromConfig(config);
@@ -55,7 +55,7 @@ const auth = await createAuth(config, {
       if (!linksOnly) await realMail.sendInvitationEmail(to, url);
     },
   },
-  sms,
+  phone,
 });
 const ctx = await NestFactory.createApplicationContext(AppModule.forRoot(config, auth), {
   logger: ['error'],

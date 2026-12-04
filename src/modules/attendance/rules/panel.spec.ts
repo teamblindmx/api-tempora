@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarStatus,
+  type DayStatus,
   daysInRange,
   minutesAfterStart,
   monthDays,
@@ -28,7 +29,7 @@ describe('minutesAfterStart', () => {
   });
 });
 
-const row = (status: 'missing' | 'commission' | 'open' | 'closed' | 'pending-exit', extra = {}) => ({
+const row = (status: DayStatus, extra = {}) => ({
   status,
   needsReview: false,
   manual: false,
@@ -47,12 +48,15 @@ describe('summarize', () => {
         row('closed', { onRoster: false }),
         // En comisión sin marcar (regla 11): esperada, pero ni llegada ni faltante.
         row('commission'),
+        // Descansa (su cuadrilla o la sede, ADR 0020): esperada, pero no falta.
+        row('day-off'),
       ]),
     ).toEqual({
-      expected: 4,
+      expected: 5,
       arrived: 3,
       missing: 1,
       commission: 1,
+      dayOff: 1,
       open: 1,
       closed: 2,
       pendingExit: 0,

@@ -14,15 +14,30 @@ import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
-import { type Mailer, type SmsSender, smsText } from './messaging.js';
-import { smsFromConfig } from './sms/from-config.js';
+import type { Mailer, PhoneChannel, PhoneSender } from './messaging.js';
+import { phoneFromConfig } from './sms/from-config.js';
+import type { PushSender } from '../modules/push/push.sender.js';
 import { PERMISSION_CATALOG, ROLES } from './permissions.js';
 
-export type { Mailer, SmsSender } from './messaging.js';
+export type { Mailer, PhoneSender } from './messaging.js';
 
 export interface Messaging {
   mailer?: Mailer;
-  sms?: SmsSender;
+  phone?: PhoneSender;
+  /** Notificaciones push (ADR 0021); las pruebas ponen uno falso. */
+  push?: PushSender;
+}
+
+/**
+ * Canal que pide el cliente para el código (`POST /api/auth/phone-number/send-otp?channel=sms`): el
+ * frontend ofrece "mándamelo por SMS" si no llegó por WhatsApp (ADR 0021). Cualquier otro valor se ignora.
+ */
+export function requestedChannel(ctx: unknown): PhoneChannel | undefined {
+  if (typeof ctx !== 'object' || ctx === null) return undefined;
+  const c = ctx as { query?: Record<string, unknown>; request?: Request };
+  let value = c.query?.['channel'];
+  if (value === undefined && c.request?.url) value = new URL(c.request.url).searchParams.get('channel');
+  return value === 'sms' || value === 'whatsapp' ? value : undefined;
 }
 
 /** Rutas de Axeda que otorgan o quitan roles: pasan antes por GRANT_POLICY. */
@@ -40,7 +55,7 @@ const isGrantRoute = (path: string): path is keyof typeof GRANT_ROUTES => Object
  */
 export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
   const mailer = messaging.mailer ?? mailerFromConfig(config);
-  const sms = messaging.sms ?? smsFromConfig(config);
+  const phone = messaging.phone ?? phoneFromConfig(config);
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL_AUTH,
     max: config.AUTH_POOL_MAX,
@@ -55,7 +70,7 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
       acceptUrl: (token) => `${appUrl(config)}/invitacion?token=${encodeURIComponent(token)}`,
       send: (m) =>
         m.channel === 'phone' && m.phoneNumber
-          ? sms.send(m.phoneNumber, smsText.invitation(m.link))
+          ? phone.send(m.phoneNumber, { kind: 'invitation', url: m.link })
           : mailer.sendInvitationEmail(m.email, m.link),
     },
   });
@@ -64,6 +79,9 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     secret: config.BETTER_AUTH_SECRET,
     trustedOrigins: config.TRUSTED_ORIGINS,
     environment: config.NODE_ENV === 'production' ? 'production' : 'development',
+    // Los límites de inicio de sesión, registro y códigos se cuentan en la base (tabla rateLimit del
+    // esquema auth), no en memoria: valen igual con varias instancias de la API (ADR 0020).
+    rateLimitStorage: 'database',
   });
 
   const instance = (): Axeda => axedaPlugin.instance();
@@ -82,9 +100,12 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     database: pool,
     plugins: [
       axedaPlugin,
-      // Acceso por teléfono (código por SMS). Registro e inicio de sesión en un paso.
+      // Acceso por teléfono (código por WhatsApp o SMS, ADR 0021). Registro e inicio de sesión en un paso.
       phoneNumber(
-        securePhoneNumberOptions({ sendOTP: ({ phoneNumber: to, code }) => sms.send(to, smsText.otp(code)) }),
+        securePhoneNumberOptions({
+          sendOTP: ({ phoneNumber: to, code }, ctx) =>
+            phone.send(to, { kind: 'otp', code }, requestedChannel(ctx)),
+        }),
       ),
     ],
     emailVerification: {

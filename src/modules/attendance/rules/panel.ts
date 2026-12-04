@@ -10,9 +10,10 @@ const MIN = 60_000;
 
 /**
  * Estado de una persona en un día del panel: aún no entra ("missing"), está en comisión sin haber
- * marcado ("commission", regla 11: no es falta) o el de su jornada.
+ * marcado ("commission", regla 11: no es falta), no le toca venir ("day-off": descanso de su
+ * cuadrilla o de la sede, o festivo; ADR 0020) o el de su jornada.
  */
-export type DayStatus = 'missing' | 'commission' | RecordStatus;
+export type DayStatus = 'missing' | 'commission' | 'day-off' | RecordStatus;
 
 /** Minutos trabajados entre entrada y salida, o null si no hay salida. */
 export function workedMinutes(checkInAt: Date, checkOutAt: Date | null): number | null {
@@ -51,6 +52,8 @@ export interface PanelSummary {
   missing: number;
   /** En comisión sin jornada marcada: cuentan como trabajando (regla 11). */
   commission: number;
+  /** Sin jornada en su día de descanso o en festivo: no faltan (ADR 0020). */
+  dayOff: number;
   /** Siguen dentro. */
   open: number;
   closed: number;
@@ -66,6 +69,7 @@ export function summarize(rows: readonly PanelRow[]): PanelSummary {
     arrived: 0,
     missing: 0,
     commission: 0,
+    dayOff: 0,
     open: 0,
     closed: 0,
     pendingExit: 0,
@@ -80,6 +84,10 @@ export function summarize(rows: readonly PanelRow[]): PanelSummary {
     }
     if (r.status === 'commission') {
       s.commission++;
+      continue;
+    }
+    if (r.status === 'day-off') {
+      s.dayOff++;
       continue;
     }
     s.arrived++;

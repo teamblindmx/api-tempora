@@ -34,7 +34,8 @@ model Site {
   shiftEnd         String?  @map("shift_end")
   /// Minutos de tolerancia después de la entrada oficial antes de contar retardo (ADR 0014).
   lateToleranceMin Int      @default(10) @map("late_tolerance_min")
-  /// Días de descanso semanal de la sede: 0 = domingo ... 6 = sábado (regla 16; por cuadrilla, después).
+  /// Días de descanso semanal de la sede: 0 = domingo ... 6 = sábado (regla 16). Quien está en una
+  /// cuadrilla descansa los de su cuadrilla (ADR 0020).
   restDays         Int[]    @default([0]) @map("rest_days")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -48,9 +49,10 @@ model Site {
   corrections    AttendanceCorrection[]
   notices        Notice[]
   commissions    Commission[]
-  transfersOut   SiteTransfer[] @relation("transferFrom")
-  transfersIn    SiteTransfer[] @relation("transferTo")
+  transfersOut   SiteTransfer[]          @relation("transferFrom")
+  transfersIn    SiteTransfer[]          @relation("transferTo")
   actingLeaders  ActingLeader[]
+  crews          Crew[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -353,6 +355,10 @@ model Notice {
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   readAt             DateTime? @map("read_at") @db.Timestamptz(3)
   readBy             String?   @map("read_by")
+  /// Desde cuándo espera su notificación push (ADR 0021); null cuando ya salió o no lleva. La pone la
+  /// base al crear el aviso (los de antes de la migración quedaron en null) y el tope de horas extra al
+  /// subir de nivel.
+  pushPendingSince   DateTime? @default(now()) @map("push_pending_since") @db.Timestamptz(3)
 
   site          Site              @relation(fields: [siteId, companyId], references: [id, companyId])
   record        AttendanceRecord? @relation(fields: [attendanceRecordId, companyId], references: [id, companyId])
@@ -451,5 +457,83 @@ model ActingLeader {
   @@unique([id, companyId])
   @@index([companyId, siteId, until])
   @@map("acting_leader")
+  @@schema("app")
+}
+
+/// Cuadrilla (regla 16, ADR 0020): un grupo de trabajadores de una sede con sus propios días de
+/// descanso. Quien no está en ninguna descansa los días de la sede. Es configuración: se edita y se
+/// borra vacía (queda en la auditoría).
+model Crew {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id")
+  siteId    String   @map("site_id")
+  name      String
+  /// Días de descanso semanal: 0 = domingo ... 6 = sábado. Al menos un día laborable.
+  restDays  Int[]    @map("rest_days")
+  createdBy String   @map("created_by")
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  site    Site         @relation(fields: [siteId, companyId], references: [id, companyId])
+  members CrewMember[]
+
+  @@unique([id, companyId])
+  @@unique([id, companyId, siteId])
+  @@unique([companyId, siteId, name])
+  @@map("crew")
+  @@schema("app")
+}
+
+/// Quién está en qué cuadrilla. Una persona está a lo más en una cuadrilla por sede.
+model CrewMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id")
+  siteId    String   @map("site_id")
+  crewId    String   @map("crew_id") @db.Uuid
+  userId    String   @map("user_id")
+  addedBy   String   @map("added_by")
+  addedAt   DateTime @map("added_at") @db.Timestamptz(3)
+
+  // La FK lleva la sede: el miembro siempre es de la sede de su cuadrilla.
+  crew Crew @relation(fields: [crewId, companyId, siteId], references: [id, companyId, siteId])
+
+  @@unique([companyId, siteId, userId])
+  @@index([companyId, crewId])
+  @@map("crew_member")
+  @@schema("app")
+}
+
+/// Contador de intentos en una ventana fija (ADR 0020): el tope de marcado por persona, compartido
+/// entre instancias de la API. `key` la arma el limitador (ruta y persona).
+model AttemptCounter {
+  companyId      String   @map("company_id")
+  key            String
+  count          Int
+  windowStartsAt DateTime @map("window_starts_at") @db.Timestamptz(3)
+
+  @@id([companyId, key])
+  @@map("attempt_counter")
+  @@schema("app")
+}
+
+/// Un navegador o teléfono suscrito a las notificaciones push de una persona en una compañía (ADR 0021).
+/// Es la PushSubscription del navegador: `endpoint` es la URL del servicio de push (Google, Mozilla,
+/// Apple o Microsoft) y las llaves cifran el mensaje para ese navegador.
+model PushSubscription {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id")
+  userId     String    @map("user_id")
+  endpoint   String
+  p256dh     String
+  auth       String
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Último envío que el servicio de push aceptó.
+  lastSentAt DateTime? @map("last_sent_at") @db.Timestamptz(3)
+
+  @@unique([companyId, endpoint])
+  @@index([companyId, userId])
+  @@map("push_subscription")
   @@schema("app")
 }

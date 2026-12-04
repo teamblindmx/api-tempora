@@ -179,6 +179,8 @@ export class SiteTransferService {
         where: { companyId, siteId: fromSiteId, userId, revokedAt: null, until: { gt: now } },
         data: { revokedAt: now, revokedBy: actor.userId, revokeReason: `Cambio de sede: ${input.reason}` },
       });
+      // Su cuadrilla era de la sede de origen: en la nueva descansa los días de la sede hasta que lo pongan en una.
+      await tx.crewMember.deleteMany({ where: { companyId, siteId: fromSiteId, userId } });
       await tx.employeeProfile.updateMany({ where: { companyId, userId }, data: { siteId: input.toSiteId } });
       for (const [site, dir] of [
         [from, 'out'],

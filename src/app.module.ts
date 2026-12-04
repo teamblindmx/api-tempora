@@ -13,6 +13,8 @@ import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { EmployeesModule } from './modules/employees/employees.module.js';
 import { PrivacyModule } from './modules/privacy/privacy.module.js';
+import { PushModule } from './modules/push/push.module.js';
+import { PUSH_SENDER, type PushSender, pushFromConfig } from './modules/push/push.sender.js';
 import { SitesModule } from './modules/sites/sites.module.js';
 
 /**
@@ -23,7 +25,7 @@ import { SitesModule } from './modules/sites/sites.module.js';
 export class AppModule implements OnApplicationShutdown {
   constructor(@Inject(AUTH) private readonly auth: AuthService) {}
 
-  static forRoot(config: AppConfig, auth: AuthService): DynamicModule {
+  static forRoot(config: AppConfig, auth: AuthService, push?: PushSender): DynamicModule {
     return {
       module: AppModule,
       global: true,
@@ -36,6 +38,7 @@ export class AppModule implements OnApplicationShutdown {
         SitesModule,
         EmployeesModule,
         PrivacyModule,
+        PushModule,
         AttendanceModule,
       ],
       controllers: [HealthController],
@@ -44,10 +47,12 @@ export class AppModule implements OnApplicationShutdown {
         { provide: AUTH, useValue: auth },
         // Un solo reloj para toda la API (las pruebas lo fijan).
         Clock,
+        // Notificaciones push (ADR 0021): Web Push en producción, consola en desarrollo.
+        { provide: PUSH_SENDER, useValue: push ?? pushFromConfig(config) },
         { provide: APP_PIPE, useClass: ZodValidationPipe },
         { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
       ],
-      exports: [APP_CONFIG, AUTH, Clock],
+      exports: [APP_CONFIG, AUTH, Clock, PUSH_SENDER],
     };
   }
 

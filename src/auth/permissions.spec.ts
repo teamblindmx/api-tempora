@@ -28,6 +28,12 @@ describe('roles', () => {
     expect(acting).not.toContain(PERMISSIONS.actingLeaderDesignate);
   });
 
+  it('el líder arma las cuadrillas de su sede; el encargado no (ADR 0020)', () => {
+    expect(ROLES.leader.permissions as readonly string[]).toContain(PERMISSIONS.crewManage);
+    expect(ROLES['acting-leader'].permissions as readonly string[]).not.toContain(PERMISSIONS.crewManage);
+    expect(ROLES.worker.permissions as readonly string[]).not.toContain(PERMISSIONS.crewManage);
+  });
+
   it('el encargado solo tiene permisos que el líder ya tiene', () => {
     const leader = new Set<string>(ROLES.leader.permissions);
     for (const p of ROLES['acting-leader'].permissions) expect(leader.has(p), p).toBe(true);

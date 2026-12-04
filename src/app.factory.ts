@@ -13,11 +13,14 @@ export const AUTH_BASE_PATH = '/api/auth';
 
 export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   const auth = await createAuth(config, messaging);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, auth), {
-    // Better Auth lee el cuerpo crudo: se monta antes de cualquier parser.
-    bodyParser: false,
-    logger: config.NODE_ENV === 'test' ? ['error'] : ['log', 'warn', 'error'],
-  });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.forRoot(config, auth, messaging.push),
+    {
+      // Better Auth lee el cuerpo crudo: se monta antes de cualquier parser.
+      bodyParser: false,
+      logger: config.NODE_ENV === 'test' ? ['error'] : ['log', 'warn', 'error'],
+    },
+  );
   const express = app.getHttpAdapter().getInstance();
   express.disable('x-powered-by');
   // La IP del cliente sale del socket o, si hay proxies de confianza, de X-Forwarded-For (ADR 0016).

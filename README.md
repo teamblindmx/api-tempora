@@ -54,7 +54,7 @@ src/
 prisma/              Esquema y migraciones (las de RLS se escriben a mano).
 docker/postgres/     Roles y base para desarrollo y CI.
 test/                Pruebas de aislamiento contra PostgreSQL.
-docs/adr/            Decisiones (0009 a 0019).
+docs/adr/            Decisiones (0009 a 0021).
 ```
 
 Compañías, negocios, sedes y usuarios viven en Axeda (esquema `auth`); el frontend los administra con
@@ -111,8 +111,9 @@ esas rutas (403 `TEMPORA_ACTING_LEADER_ROUTE`): se designa en `/sites/:siteId/ac
   recibe un correo de relleno (`@phone.invalid`); no lo uses como identificador.
 - Invitaciones por correo o teléfono, con enlace `APP_URL/invitacion?token=...`. El frontend acepta con
   `POST /api/auth/axeda/invitation/accept`.
-- Los envíos pasan por `Mailer` y `SmsSender` (`src/auth/messaging.ts`). Los SMS salen por Twilio con
-  `SMS_PROVIDER=twilio` (ADR 0011); en desarrollo, `console` los imprime.
+- Los envíos pasan por `Mailer` y `PhoneSender` (`src/auth/messaging.ts`). Los mensajes al teléfono
+  salen por WhatsApp con `WHATSAPP_PROVIDER=meta` y por SMS (Twilio) con `SMS_PROVIDER=twilio`, cada
+  uno respaldo del otro (ADR 0011 y 0021); en desarrollo, `console` los imprime.
 
 ### SMS con Twilio
 
@@ -125,8 +126,23 @@ esas rutas (403 `TEMPORA_ACTING_LEADER_ROUTE`): se designa en `/sites/:siteId/ac
 Para probar sin gastar, usa las credenciales de prueba de Twilio con `TWILIO_FROM=+15005550006`.
 Los registros guardan el canal y el código de error de Twilio, nunca el texto ni el código de acceso.
 
-`withFallback` (`src/auth/sms/fallback.ts`) prueba canales en orden. Hoy solo hay Twilio; cuando
-WhatsApp (Meta) esté listo se agrega primero en `src/auth/sms/from-config.ts` y Twilio queda de respaldo.
+`routed` (`src/auth/sms/fallback.ts`) prueba los canales en orden: el código de acceso, primero
+WhatsApp; la invitación, primero SMS (ADR 0021).
+
+### WhatsApp con Meta (ADR 0021)
+
+1. En Meta Business: verifica el negocio, agrega el número a WhatsApp Business y crea un usuario del
+   sistema con permiso `whatsapp_business_messaging`. Su token va en `WHATSAPP_ACCESS_TOKEN` y el id del
+   número (no el número) en `WHATSAPP_PHONE_NUMBER_ID`.
+2. Crea y espera la aprobación de dos plantillas en español (`es_MX`):
+   - `tempora_codigo`: categoría **Autenticación**, botón "copiar código".
+   - `tempora_invitacion`: categoría **Utilidad**, texto como "Te invitaron a registrar tu jornada en
+     Tempora. Toca el botón para crear tu acceso." y un botón de enlace dinámico con la URL
+     `APP_URL/invitacion?token={{1}}` (con tu `APP_URL`).
+3. En `.env`: `WHATSAPP_PROVIDER=meta` y esas variables. Si falta alguna, la API no arranca y dice cuál.
+
+Si el código no llega por WhatsApp, el frontend lo pide otra vez por SMS con
+`POST /api/auth/phone-number/send-otp?channel=sms`.
 
 ### Correo con Resend (ADR 0017)
 
@@ -310,6 +326,49 @@ teléfono (`@phone.invalid`) no se manda nada.
   `TEMPORA_ACTING_LEADER_EXISTS`, `TEMPORA_ACTING_LEADER_NOT_FOUND`, `TEMPORA_ACTING_LEADER_ENDED`.
 - Prueba manual en Windows: `scripts/prueba-disputas.ps1`.
 
+### Jornada: cuadrillas, PDF y contadores en la base (ADR 0020)
+
+| Ruta                                                 | Permiso           | Qué hace                                                                 |
+| ---------------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `GET /sites/:siteId/crews`                           | `attendance:read` | Cuadrillas con su gente, descansos de la sede y quién no está en ninguna |
+| `POST /sites/:siteId/crews`                          | `crew:manage`     | Crea `{ name, restDays }` (0 = domingo ... 6 = sábado)                   |
+| `PUT /sites/:siteId/crews/:id`                       | `crew:manage`     | Cambia `{ name, restDays }`                                              |
+| `DELETE /sites/:siteId/crews/:id`                    | `crew:manage`     | Borra una cuadrilla vacía                                                |
+| `PUT /sites/:siteId/crews/:id/members/:userId`       | `crew:manage`     | Pone a alguien de la sede (si estaba en otra, lo mueve)                  |
+| `DELETE /sites/:siteId/crews/:id/members/:userId`    | `crew:manage`     | Lo saca: vuelve a los descansos de la sede                               |
+| `GET /sites/:siteId/attendance/export/pdf?from=&to=` | `report:export`   | PDF de la sede (resumen y una página por persona, con firmas)            |
+| `GET /businesses/:businessId/attendance/export/pdf`  | `report:export`   | PDF del negocio                                                          |
+| `GET /companies/:companyId/attendance/export/pdf`    | `report:export`   | PDF de toda la compañía                                                  |
+
+- **Cuadrillas** (regla 16): quien está en una descansa sus días; quien no, los de la sede. Una por
+  persona y sede. La arman el líder y los administradores (no el encargado, ni para sí mismos). El
+  panel marca `day-off` (y `summary.dayOff`) a quien descansa; calendario, faltas, retardos, Excel y
+  PDF usan sus descansos. Al cambiar de sede sale de su cuadrilla. Errores: `TEMPORA_CREW_EXISTS`,
+  `TEMPORA_CREW_NOT_FOUND`, `TEMPORA_CREW_NOT_EMPTY`, `TEMPORA_CREW_MEMBER_NOT_FOUND`.
+- **PDF**: mismos datos, rango y auditoría que el Excel, en carta horizontal.
+- **Contadores en la base**: Better Auth cuenta sus límites en `auth."rateLimit"` y el tope de marcado
+  en `app.attempt_counter`. La API ya puede correr en varias instancias.
+- Prueba manual en Windows: `scripts/prueba-cuadrillas.ps1`.
+
+### Notificaciones push de los avisos (ADR 0021)
+
+| Ruta                                          | Permiso           | Qué hace                                                  |
+| --------------------------------------------- | ----------------- | --------------------------------------------------------- |
+| `GET /push/public-key`                        | (sin sesión)      | `{ enabled, publicKey }`: la llave VAPID para `subscribe` |
+| `PUT /sites/:siteId/push-subscriptions`       | `attendance:read` | Registra `PushSubscription.toJSON()` de este navegador    |
+| `DELETE /sites/:siteId/push-subscriptions`    | `attendance:read` | Quita `{ endpoint }` (al cerrar sesión)                   |
+| `POST /sites/:siteId/push-subscriptions/test` | `attendance:read` | Manda una notificación de prueba a mis navegadores        |
+
+- Cada aviso nuevo llega como notificación al líder y al encargado de la sede; una disputa, también a
+  quien puede decidirla. Sin el nombre de la persona: título, sede y fecha, más
+  `data: { type: 'notice', noticeId, siteId, kind, workDate }` para abrirlo.
+- `PUSH_PROVIDER=console` las imprime; `webpush` las manda con las llaves de
+  `npx web-push generate-vapid-keys` (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`). En
+  producción la API no arranca con `console`.
+- Solo se aceptan suscripciones de los servicios de push de Google, Mozilla, Apple y Microsoft (422
+  `TEMPORA_PUSH_ENDPOINT_NOT_ALLOWED`).
+- Prueba manual en Windows: `scripts/prueba-push.ps1`.
+
 ### Producción y alta del piloto (ADR 0016)
 
 Guía completa en [`docs/runbooks/produccion.md`](docs/runbooks/produccion.md): roles de Postgres,
@@ -337,9 +396,7 @@ desde un origen que no está en la lista reciben 403.
 
 ## Pendiente
 
-- Descansos por cuadrilla, notificaciones push (saldrán de los avisos de ADR 0015) y exportación a PDF.
 - Auditoría "como encargado de" cuando alguien actúa con el rol prestado (ADR 0019).
-
-- WhatsApp con Meta como canal principal (Twilio queda de respaldo), cuando esté la cuenta aprobada.
-- Contadores de intentos en la base, para poder correr más de una instancia.
+- Cuenta de Meta aprobada con las dos plantillas de WhatsApp (el código ya está, ADR 0021).
+- Service worker de notificaciones en el frontend (ADR 0021).
 - Pantalla de aceptación de invitaciones en el frontend (`/invitacion?token=...`).

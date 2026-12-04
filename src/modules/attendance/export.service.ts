@@ -6,14 +6,15 @@ import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { dayKey, fail, fromDate, shiftOf, toDate, toRecordDto } from './attendance.records.js';
-import { type DayInfo, dayInfo } from './rules/calendar.js';
+import { dayInfo } from './rules/calendar.js';
 import { asKind, asStatus } from './rules/justification.js';
 import { ATTENDANCE_ERRORS, type AttendanceRecord } from './attendance.schemas.js';
 import { PeopleDirectory } from './people.js';
 import { daysInRange, EXPORT_MAX_DAYS } from './rules/panel.js';
 import { localDate, scheduledEnd, wallClock } from './rules/workday.js';
 import { commissionMinutes } from './rules/commission.js';
-import { type OvertimeDay, overtimeDays, totalsOf, weekStartDay } from './overtime-week.service.js';
+import { overtimeDays, weekStartDay } from './overtime-week.service.js';
+import { type ExportCommission, type ExportRow, renderPdf, summarizePeople } from './export-pdf.js';
 
 /** "HH:MM" en la zona de la sede. */
 const wallTime = (d: Date, timeZone: string) =>
@@ -22,6 +23,7 @@ const wallTime = (d: Date, timeZone: string) =>
   );
 import { pendingReview } from './rules/review.js';
 
+export const PDF_TYPE = 'application/pdf';
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const STATUS_LABEL: Record<AttendanceRecord['status'], string> = {
@@ -52,34 +54,8 @@ const REVIEW_LABEL: Record<string, string> = {
 const bold = (value: string): Cell => ({ value, fontWeight: 'bold' });
 const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 
-interface Row {
-  siteName: string;
-  name: string;
-  phone: string;
-  email: string;
-  timezone: string;
-  record: AttendanceRecord;
-  checkInAt: Date;
-  checkOutAt: Date | null;
-  day: DayInfo;
-  justifications: string;
-  /** Dobles y triples del día (null sin horario o sin salida). */
-  split: OvertimeDay | null;
-}
-
-/** Un día en comisión, con o sin jornada marcada (regla 11). */
-interface CommissionRowOut {
-  siteName: string;
-  name: string;
-  userId: string;
-  timezone: string;
-  workDate: string;
-  startsAt: Date;
-  endsAt: Date | null;
-  minutes: number | null;
-  reason: string;
-  withRecord: boolean;
-}
+type Row = ExportRow;
+type CommissionRowOut = ExportCommission;
 
 /**
  * Exportación a Excel para nómina: jornadas de un rango de fechas en una sede, un negocio o toda la
@@ -97,6 +73,49 @@ export class ExportService {
   ) {}
 
   async xlsx(from: string, to: string) {
+    const { rows, commissionRows } = await this.collect(from, to, 'xlsx');
+    const buffer = await writeXlsxFile([
+      {
+        sheet: 'Jornadas',
+        data: this.detail(rows),
+        columns: DETAIL_WIDTHS.map((width) => ({ width })),
+        stickyRowsCount: 1,
+      },
+      {
+        sheet: 'Resumen',
+        data: this.summary(rows, commissionRows),
+        columns: SUMMARY_WIDTHS.map((width) => ({ width })),
+        stickyRowsCount: 1,
+      },
+      {
+        sheet: 'Comisiones',
+        data: this.commissions(commissionRows),
+        columns: COMMISSION_WIDTHS.map((width) => ({ width })),
+        stickyRowsCount: 1,
+      },
+    ]).toBuffer();
+    return { buffer, fileName: `tempora-asistencia-${from}-a-${to}.xlsx`, rows: rows.length };
+  }
+
+  /**
+   * PDF para nómina (ADR 0020): el resumen por persona y, por persona, el detalle de sus días. Mismos
+   * datos y mismo alcance que el Excel, en una hoja carta horizontal que se puede imprimir y firmar.
+   */
+  async pdf(from: string, to: string) {
+    const { rows, commissionRows, title } = await this.collect(from, to, 'pdf');
+    const buffer = await renderPdf({
+      title,
+      from,
+      to,
+      generatedAt: this.clock.now(),
+      people: summarizePeople(rows, commissionRows),
+      rows,
+    });
+    return { buffer, fileName: `tempora-asistencia-${from}-a-${to}.pdf`, rows: rows.length };
+  }
+
+  /** Lo que llevan el Excel y el PDF: jornadas del rango con todo lo que nómina necesita. */
+  private async collect(from: string, to: string, format: 'xlsx' | 'pdf') {
     if (from > to || daysInRange(from, to) > EXPORT_MAX_DAYS) {
       fail(
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -106,7 +125,7 @@ export class ExportService {
     }
     const siteId = this.cls.get('siteId');
     const businessId = siteId ? undefined : this.cls.get('businessId');
-    const scope = siteId
+    const scope: { type: 'site' | 'business'; id: string } | null = siteId
       ? { type: 'site', id: siteId }
       : businessId
         ? { type: 'business', id: businessId }
@@ -151,9 +170,14 @@ export class ExportService {
         action: 'attendance.export',
         targetType: scope?.type ?? 'company',
         targetId: scope?.id ?? companyId,
-        after: { from, to, rows: rows.length, format: 'xlsx' },
+        after: { from, to, rows: rows.length, format },
       });
-      return { rows, holidays, auths, justifications, commissions, overtime };
+      // Descansos de la cuadrilla de cada quien en la sede de su jornada (ADR 0020).
+      const crews = await tx.crewMember.findMany({
+        where: { companyId, userId: { in: [...new Set(rows.map((r) => r.userId))] } },
+        include: { crew: { select: { restDays: true } } },
+      });
+      return { rows, holidays, auths, justifications, commissions, overtime, crews };
     });
     // Un festivo de la sede gana al de la compañía (mismo criterio que work-calendar.ts).
     const holidayName = (recordSite: string, date: string) =>
@@ -168,6 +192,7 @@ export class ExportService {
         .join(', ');
     const records = data.rows;
     const commissionOf = new Map(data.commissions.map((c) => [dayKey(c.userId, c.workDate), c]));
+    const crewRest = new Map(data.crews.map((m) => [`${m.siteId}|${m.userId}`, m.crew.restDays]));
     const splitOf = (userId: string, date: string) =>
       data.overtime.get(userId)?.find((d) => d.date === date) ?? null;
 
@@ -180,7 +205,11 @@ export class ExportService {
         const p = people.get(r.userId);
         const date = fromDate(r.workDate);
         return {
-          day: dayInfo(date, r.site.restDays, holidayName(r.siteId, date)),
+          day: dayInfo(
+            date,
+            crewRest.get(`${r.siteId}|${r.userId}`) ?? r.site.restDays,
+            holidayName(r.siteId, date),
+          ),
           justifications: justOf(r.userId, date),
           siteName: siteNames.get(r.siteId) ?? r.siteId,
           name: p?.name ?? r.userId,
@@ -239,27 +268,18 @@ export class ExportService {
           a.workDate.localeCompare(b.workDate),
       );
 
-    const buffer = await writeXlsxFile([
-      {
-        sheet: 'Jornadas',
-        data: this.detail(rows),
-        columns: DETAIL_WIDTHS.map((width) => ({ width })),
-        stickyRowsCount: 1,
-      },
-      {
-        sheet: 'Resumen',
-        data: this.summary(rows, commissionRows),
-        columns: SUMMARY_WIDTHS.map((width) => ({ width })),
-        stickyRowsCount: 1,
-      },
-      {
-        sheet: 'Comisiones',
-        data: this.commissions(commissionRows),
-        columns: COMMISSION_WIDTHS.map((width) => ({ width })),
-        stickyRowsCount: 1,
-      },
-    ]).toBuffer();
-    return { buffer, fileName: `tempora-asistencia-${from}-a-${to}.xlsx`, rows: rows.length };
+    const companyId = this.cls.get('companyId');
+    const [companyName, scopeName] = await Promise.all([
+      companyId ? this.people.scopeName('company', companyId) : null,
+      scope ? this.people.scopeName(scope.type, scope.id) : null,
+    ]);
+    const title = [
+      companyName,
+      scope ? `${scope.type === 'site' ? 'Sede' : 'Negocio'} ${scopeName ?? scope.id}` : 'Todas las sedes',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return { rows, commissionRows, title };
   }
 
   private detail(rows: Row[]): SheetData {
@@ -379,67 +399,27 @@ export class ExportService {
       'Festivos trabajados',
       'Id de usuario',
     ].map(bold);
-    const groups = new Map<
-      string,
-      {
-        siteName: string;
-        name: string;
-        userId: string;
-        recs: AttendanceRecord[];
-        days: DayInfo[];
-        splits: OvertimeDay[];
-        commissionOnly: number;
-      }
-    >();
-    const groupOf = (siteName: string, name: string, userId: string) => {
-      const key = `${siteName}\u0000${userId}`;
-      const g = groups.get(key) ?? {
-        siteName,
-        name,
-        userId,
-        recs: [],
-        days: [],
-        splits: [],
-        commissionOnly: 0,
-      };
-      groups.set(key, g);
-      return g;
-    };
-    for (const row of rows) {
-      const g = groupOf(row.siteName, row.name, row.record.userId);
-      g.recs.push(row.record);
-      g.days.push(row.day);
-      if (row.split) g.splits.push(row.split);
-    }
-    // Regla 11: un día en comisión sin jornada cuenta como trabajado; se ve aparte para nómina.
-    for (const c of commissionRows) if (!c.withRecord) groupOf(c.siteName, c.name, c.userId).commissionOnly++;
     const data: SheetData = [header];
-    for (const g of groups.values()) {
+    for (const p of summarizePeople(rows, commissionRows)) {
       data.push([
-        g.siteName,
-        g.name,
-        g.recs.length,
-        { value: hours(g.recs.reduce((s, r) => s + (r.workedMinutes ?? 0), 0)), format: '0.00' },
-        g.recs.filter((r) => r.checkOutKind === 'early').length,
-        g.recs.filter((r) => r.status === 'pending-exit').length,
-        g.recs.filter((r) => r.needsReview).length,
-        g.recs.filter((r) => r.checkInSource === 'manual' || r.checkOutSource === 'manual').length,
-        g.recs.filter((r) => r.late).length,
-        {
-          value: hours(g.recs.reduce((s, r) => s + (r.overtime?.authorizedMinutes ?? 0), 0)),
-          format: '0.00',
-        },
-        {
-          value: hours(g.recs.reduce((s, r) => s + (r.overtime?.unauthorizedMinutes ?? 0), 0)),
-          format: '0.00',
-        },
-        { value: hours(totalsOf(g.splits).doubleMinutes), format: '0.00' },
-        { value: hours(totalsOf(g.splits).tripleMinutes), format: '0.00' },
-        g.commissionOnly,
-        g.days.filter((d) => d.sunday).length,
-        g.days.filter((d) => d.dayType === 'rest').length,
-        g.days.filter((d) => d.dayType === 'holiday').length,
-        g.userId,
+        p.siteName,
+        p.name,
+        p.days,
+        { value: hours(p.workedMinutes), format: '0.00' },
+        p.earlyExits,
+        p.pendingExits,
+        p.needsReview,
+        p.manual,
+        p.late,
+        { value: hours(p.authorizedMinutes), format: '0.00' },
+        { value: hours(p.unauthorizedMinutes), format: '0.00' },
+        { value: hours(p.doubleMinutes), format: '0.00' },
+        { value: hours(p.tripleMinutes), format: '0.00' },
+        p.commissionOnly,
+        p.sundays,
+        p.restWorked,
+        p.holidaysWorked,
+        p.userId,
       ]);
     }
     return data;

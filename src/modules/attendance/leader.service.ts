@@ -29,7 +29,8 @@ import { asKind, asStatus } from './rules/justification.js';
 import { evaluateLateness } from './rules/lateness.js';
 import { calendarStatus, type DayStatus, minutesAfterStart, monthDays, summarize } from './rules/panel.js';
 import { addDays, localDate, scheduledEnd, type Shift } from './rules/workday.js';
-import { dayOf, daysOf } from './work-calendar.js';
+import { dayInfo } from './rules/calendar.js';
+import { dayOf, daysOf, restDaysOf, siteFor } from './work-calendar.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 
 const STATUS_ORDER: Record<DayStatus, number> = {
@@ -38,6 +39,7 @@ const STATUS_ORDER: Record<DayStatus, number> = {
   open: 2,
   commission: 3,
   closed: 4,
+  'day-off': 5,
 };
 
 const MANUAL_TIME_MESSAGES = {
@@ -77,11 +79,15 @@ export class LeaderService {
     const { siteId } = this.context();
     const now = this.clock.now();
     const roster = await this.people.siteRoster(siteId, now);
-    const { site, day, today, records, unclosed, info, auths, commissions } = await this.loadDay(
+    const { site, day, today, records, unclosed, info, auths, commissions, rest } = await this.loadDay(
       siteId,
       date,
       now,
+      roster.map((p) => p.userId),
     );
+    // Festivo para todos; descanso según la cuadrilla de cada quien (ADR 0020).
+    const worksThatDay = (userId: string) =>
+      dayInfo(day, rest.get(userId) ?? site.restDays, info.holidayName).workday;
     const shift = shiftOf(site);
     const ot = (r: RecordRow) => ({
       timezone: site.timezone,
@@ -105,7 +111,9 @@ export class LeaderService {
       return {
         person,
         onRoster: onRoster.has(person.userId),
-        status: record?.status ?? ((commission ? 'commission' : 'missing') as DayStatus),
+        status:
+          record?.status ??
+          ((commission ? 'commission' : worksThatDay(person.userId) ? 'missing' : 'day-off') as DayStatus),
         minutesAfterStart: r
           ? minutesAfterStart(r.checkInAt, fromDate(r.workDate), shift, site.timezone)
           : null,
@@ -150,7 +158,7 @@ export class LeaderService {
   }
 
   /** Jornadas del día en la sede y, si es hoy, las de días anteriores que siguen sin salida. */
-  private loadDay(siteId: string, date: string | undefined, now: Date) {
+  private loadDay(siteId: string, date: string | undefined, now: Date, userIds: readonly string[]) {
     return this.db.run(async (tx, companyId) => {
       const site = await siteOrFail(tx, companyId, siteId);
       const today = localDate(now, site.timezone);
@@ -173,12 +181,13 @@ export class LeaderService {
           : Promise.resolve([] as RecordRow[]),
       ]);
       const from = unclosed.length ? fromDate(unclosed.at(-1)!.workDate) : day;
-      const [info, auths, commissions] = await Promise.all([
+      const [info, auths, commissions, rest] = await Promise.all([
         dayOf(tx, companyId, site, day),
         overtimeByDay(tx, companyId, { siteId }, from, day),
         commissionsByDay(tx, companyId, { siteId }, from, day),
+        restDaysOf(tx, companyId, site, userIds),
       ]);
-      return { site, day, today, records, unclosed, info, auths, commissions };
+      return { site, day, today, records, unclosed, info, auths, commissions, rest };
     });
   }
 
@@ -229,7 +238,7 @@ export class LeaderService {
         if (existing) this.alreadyCheckedIn(workDate);
 
         const shift = shiftOf(site);
-        const info = await dayOf(tx, companyId, site, workDate);
+        const info = await dayOf(tx, companyId, await siteFor(tx, companyId, site, userId), workDate);
         const lateness = evaluateLateness({
           checkInAt: when,
           workDate,
@@ -397,7 +406,7 @@ export class LeaderService {
         tx.attendanceRecord.findMany({
           where: { companyId, siteId, userId: who, workDate: { gte: toDate(first), lte: toDate(last) } },
         }),
-        daysOf(tx, companyId, site, first, last),
+        siteFor(tx, companyId, site, who).then((s) => daysOf(tx, companyId, s, first, last)),
         overtimeByDay(tx, companyId, { siteId, userId: who }, first, last),
         tx.justification.findMany({
           where: { companyId, siteId, userId: who, workDate: { gte: toDate(first), lte: toDate(last) } },

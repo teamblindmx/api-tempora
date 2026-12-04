@@ -74,6 +74,12 @@ export const ATTENDANCE_ERRORS = {
   actingLeaderExists: 'TEMPORA_ACTING_LEADER_EXISTS',
   actingLeaderNotFound: 'TEMPORA_ACTING_LEADER_NOT_FOUND',
   actingLeaderEnded: 'TEMPORA_ACTING_LEADER_ENDED',
+  /** Semana 11: cuadrillas (regla 16, ADR 0020). */
+  crewExists: 'TEMPORA_CREW_EXISTS',
+  crewNotFound: 'TEMPORA_CREW_NOT_FOUND',
+  /** Una cuadrilla se borra vacía: primero se quita o se mueve a su gente. */
+  crewNotEmpty: 'TEMPORA_CREW_NOT_EMPTY',
+  crewMemberNotFound: 'TEMPORA_CREW_MEMBER_NOT_FOUND',
 } as const;
 
 /** Ubicación del teléfono al marcar. Se lee solo en ese momento (regla 5). */
@@ -282,8 +288,11 @@ export const PanelEntrySchema = z.object({
   person: PersonSchema,
   /** false: marcó en la sede ese día pero ya no está asignada a ella. */
   onRoster: z.boolean(),
-  /** missing: no ha entrado; commission: en comisión sin marcar (no es falta); o el estado de su jornada. */
-  status: z.enum(['missing', 'commission', 'open', 'pending-exit', 'closed']),
+  /**
+   * missing: no ha entrado; commission: en comisión sin marcar (no es falta); day-off: descansa (su
+   * cuadrilla o la sede) o es festivo y no marcó; o el estado de su jornada.
+   */
+  status: z.enum(['missing', 'commission', 'day-off', 'open', 'pending-exit', 'closed']),
   /** Minutos después de la entrada oficial (0 si llegó antes). Null sin horario o sin entrada. */
   minutesAfterStart: z.number().int().nullable(),
   /** Retardo de su entrada (sin el que excusa una comisión). */
@@ -311,6 +320,8 @@ export class SiteDayDto extends createZodDto(
       missing: z.number().int(),
       /** En comisión sin jornada marcada (regla 11). */
       commission: z.number().int(),
+      /** Sin jornada en su descanso o en festivo (ADR 0020). */
+      dayOff: z.number().int(),
       open: z.number().int(),
       closed: z.number().int(),
       pendingExit: z.number().int(),
@@ -829,5 +840,57 @@ export class RevokeActingLeaderDto extends createZodDto(z.object({ reason: Reaso
 export class ActingLeaderListDto extends createZodDto(
   z.object({
     items: z.array(z.object({ person: PersonSchema, actingLeader: ActingLeaderSchema })),
+  }),
+) {}
+
+// ---------------------------------------------------------------------------------------------
+// Semana 11: cuadrillas (regla 16, ADR 0020).
+
+/** Días de descanso: 0 = domingo ... 6 = sábado, sin repetir y al menos un día laborable. */
+const RestDays = z
+  .array(z.number().int().min(0).max(6))
+  .max(6)
+  .refine((d) => new Set(d).size === d.length, 'Días repetidos')
+  .transform((d) => d.toSorted((a, b) => a - b));
+
+export const CrewSchema = z.object({
+  id: z.string(),
+  siteId: z.string(),
+  name: z.string(),
+  /** Sus días de descanso; sustituyen a los de la sede para quien está en ella. */
+  restDays: z.array(z.number().int()),
+  createdBy: z.string(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export class CrewDto extends createZodDto(CrewSchema) {}
+
+export class SaveCrewDto extends createZodDto(
+  z.object({
+    name: z.string().trim().min(1).max(60),
+    restDays: RestDays,
+  }),
+) {}
+
+export class CrewMemberDto extends createZodDto(
+  z.object({
+    crewId: z.string(),
+    siteId: z.string(),
+    userId: z.string(),
+    addedBy: z.string(),
+    addedAt: z.iso.datetime(),
+    /** La cuadrilla de la que salió, si estaba en otra de la sede. */
+    movedFrom: z.string().nullable(),
+  }),
+) {}
+
+export class CrewListDto extends createZodDto(
+  z.object({
+    siteId: z.string(),
+    /** Los descansos de la sede: los tiene quien no está en ninguna cuadrilla. */
+    siteRestDays: z.array(z.number().int()),
+    items: z.array(z.object({ crew: CrewSchema, members: z.array(PersonSchema) })),
+    /** Personas de la sede que no están en ninguna cuadrilla. */
+    withoutCrew: z.array(PersonSchema),
   }),
 ) {}

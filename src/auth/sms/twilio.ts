@@ -16,14 +16,19 @@ export interface TwilioOptions {
   timeoutMs?: number;
 }
 
-/** Error de Twilio. `code` es el código de Twilio (p. ej. 21211, número inválido). Sin el texto ni el destino. */
+/**
+ * Error de un proveedor de mensajes. `code` es el código del proveedor (en Twilio, p. ej. 21211, número
+ * inválido; en Meta, p. ej. 132001, plantilla inexistente). Sin el texto ni el destino.
+ */
 export class SmsSendError extends Error {
   constructor(
     readonly provider: string,
     readonly status: number | undefined,
     readonly code: number | undefined,
   ) {
-    super(`${provider}: no se pudo enviar el SMS (HTTP ${status ?? 'sin respuesta'}, código ${code ?? '-'})`);
+    super(
+      `${provider}: no se pudo enviar el mensaje (HTTP ${status ?? 'sin respuesta'}, código ${code ?? '-'})`,
+    );
     this.name = 'SmsSendError';
   }
 }
