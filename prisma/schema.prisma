@@ -48,6 +48,9 @@ model Site {
   corrections    AttendanceCorrection[]
   notices        Notice[]
   commissions    Commission[]
+  transfersOut   SiteTransfer[] @relation("transferFrom")
+  transfersIn    SiteTransfer[] @relation("transferTo")
+  actingLeaders  ActingLeader[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -232,12 +235,22 @@ model Justification {
   reason             String
   submittedBy        String    @map("submitted_by")
   submittedAt        DateTime  @map("submitted_at") @db.Timestamptz(3)
-  /// "pending", "approved" o "rejected".
+  /// "pending", "approved", "rejected" o "disputed" (ADR 0019).
   status             String    @default("pending")
+  /// La otra parte que la confirmó o rechazó: el líder si la escribió el trabajador, o el trabajador
+  /// si la escribió el líder.
   resolvedBy         String?   @map("resolved_by")
   resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(3)
-  /// Comentario del líder; obligatorio al rechazar.
+  /// Comentario de quien la resolvió; obligatorio al rechazar.
   resolutionComment  String?   @map("resolution_comment")
+  /// Disputa (regla 12): quién la llevó a Recursos Humanos, cuándo y por qué.
+  disputedBy         String?   @map("disputed_by")
+  disputedAt         DateTime? @map("disputed_at") @db.Timestamptz(3)
+  disputeComment     String?   @map("dispute_comment")
+  /// Decisión final de Recursos Humanos sobre una disputa.
+  arbitratedBy       String?   @map("arbitrated_by")
+  arbitratedAt       DateTime? @map("arbitrated_at") @db.Timestamptz(3)
+  arbitrationComment String?   @map("arbitration_comment")
 
   site    Site              @relation(fields: [siteId, companyId], references: [id, companyId])
   record  AttendanceRecord? @relation(fields: [attendanceRecordId, companyId], references: [id, companyId])
@@ -325,7 +338,8 @@ model Notice {
   id                 String    @id @default(uuid()) @db.Uuid
   companyId          String    @map("company_id")
   siteId             String    @map("site_id")
-  /// "attendance-review", "justification" u "overtime-limit" (ADR 0018).
+  /// "attendance-review", "justification", "overtime-limit" (ADR 0018), "justification-dispute",
+  /// "site-change" o "acting-leader" (ADR 0019).
   kind               String
   /// El trabajador del que trata el aviso.
   userId             String    @map("user_id")
@@ -388,5 +402,54 @@ model Commission {
   @@index([companyId, siteId, workDate])
   @@index([companyId, userId, workDate])
   @@map("commission")
+  @@schema("app")
+}
+
+/// Cambio de sede de un trabajador (regla 14, ADR 0019): historial de solo inserción. Las
+/// asignaciones viven en Axeda; aquí queda quién se movió, de dónde a dónde, con qué roles y por qué.
+model SiteTransfer {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id")
+  userId     String   @map("user_id")
+  fromSiteId String   @map("from_site_id")
+  toSiteId   String   @map("to_site_id")
+  /// Claves de los roles que se movieron (p. ej. "worker").
+  roleKeys   String[] @map("role_keys")
+  reason     String
+  movedBy    String   @map("moved_by")
+  movedAt    DateTime @map("moved_at") @db.Timestamptz(3)
+
+  fromSite Site @relation("transferFrom", fields: [fromSiteId, companyId], references: [id, companyId])
+  toSite   Site @relation("transferTo", fields: [toSiteId, companyId], references: [id, companyId])
+
+  @@index([companyId, userId, movedAt])
+  @@index([companyId, fromSiteId, movedAt])
+  @@index([companyId, toSiteId, movedAt])
+  @@map("site_transfer")
+  @@schema("app")
+}
+
+/// Designación de encargado (ADR 0019): un trabajador de la sede recibe en Axeda el rol "encargado"
+/// con vencimiento. Aquí queda quién designó, a quién, hasta cuándo, por qué y si se revocó antes.
+model ActingLeader {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id")
+  siteId       String    @map("site_id")
+  userId       String    @map("user_id")
+  /// Id de la asignación en Axeda.
+  assignmentId String    @map("assignment_id")
+  designatedBy String    @map("designated_by")
+  designatedAt DateTime  @map("designated_at") @db.Timestamptz(3)
+  until        DateTime  @db.Timestamptz(3)
+  reason       String
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedBy    String?   @map("revoked_by")
+  revokeReason String?   @map("revoke_reason")
+
+  site Site @relation(fields: [siteId, companyId], references: [id, companyId])
+
+  @@unique([id, companyId])
+  @@index([companyId, siteId, until])
+  @@map("acting_leader")
   @@schema("app")
 }

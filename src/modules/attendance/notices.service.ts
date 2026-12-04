@@ -22,8 +22,15 @@ const MAX_ITEMS = 200;
 
 const unknownPerson = (userId: string): Person => ({ userId, name: '', phoneNumber: null, email: null });
 
-const asKind = (k: string): Notice['kind'] =>
-  k === 'justification' || k === 'overtime-limit' ? k : 'attendance-review';
+const KINDS: readonly Notice['kind'][] = [
+  'attendance-review',
+  'justification',
+  'overtime-limit',
+  'justification-dispute',
+  'site-change',
+  'acting-leader',
+];
+const asKind = (k: string): Notice['kind'] => KINDS.find((x) => x === k) ?? 'attendance-review';
 
 const toDto = (n: NoticeRow, person: Person): Notice => ({
   id: n.id,
@@ -110,6 +117,55 @@ export class NoticeService {
         justificationId: j.id,
         detail: [j.kind],
         createdAt: j.submittedAt,
+      },
+    });
+  }
+
+  /** Aviso de una disputa (ADR 0019): el pendiente de la justificación queda atendido y se abre este. */
+  async justificationDisputed(
+    tx: TransactionClient,
+    j: JustificationRow & { disputedAt: Date; disputedBy: string },
+  ) {
+    await tx.notice.updateMany({
+      where: { companyId: j.companyId, justificationId: j.id, readAt: null },
+      data: { readAt: j.disputedAt, readBy: j.disputedBy },
+    });
+    await tx.notice.create({
+      data: {
+        companyId: j.companyId,
+        siteId: j.siteId,
+        kind: 'justification-dispute',
+        userId: j.userId,
+        workDate: j.workDate,
+        justificationId: j.id,
+        detail: [j.kind],
+        createdAt: j.disputedAt,
+      },
+    });
+  }
+
+  /** Aviso sin jornada ni justificación: cambio de sede o encargado (ADR 0019). */
+  async event(
+    tx: TransactionClient,
+    n: {
+      companyId: string;
+      siteId: string;
+      kind: 'site-change' | 'acting-leader';
+      userId: string;
+      workDate: string;
+      detail: string[];
+    },
+    now: Date,
+  ) {
+    await tx.notice.create({
+      data: {
+        companyId: n.companyId,
+        siteId: n.siteId,
+        kind: n.kind,
+        userId: n.userId,
+        workDate: toDate(n.workDate),
+        detail: n.detail,
+        createdAt: now,
       },
     });
   }

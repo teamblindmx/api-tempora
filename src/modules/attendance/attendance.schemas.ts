@@ -41,6 +41,10 @@ export const ATTENDANCE_ERRORS = {
   justificationNotFound: 'TEMPORA_JUSTIFICATION_NOT_FOUND',
   justificationResolved: 'TEMPORA_JUSTIFICATION_RESOLVED',
   justificationSelf: 'TEMPORA_JUSTIFICATION_SELF',
+  /** Semana 10 (ADR 0019): quien responde no es la otra parte, o ya no se puede disputar. */
+  justificationWrongParty: 'TEMPORA_JUSTIFICATION_WRONG_PARTY',
+  justificationNotDisputable: 'TEMPORA_JUSTIFICATION_NOT_DISPUTABLE',
+  justificationNotDisputed: 'TEMPORA_JUSTIFICATION_NOT_DISPUTED',
   holidayExists: 'TEMPORA_HOLIDAY_EXISTS',
   holidayNotFound: 'TEMPORA_HOLIDAY_NOT_FOUND',
   /** Semana 7: correcciones, revisión y avisos (ADR 0015). */
@@ -59,6 +63,17 @@ export const ATTENDANCE_ERRORS = {
   commissionExists: 'TEMPORA_COMMISSION_EXISTS',
   commissionNotFound: 'TEMPORA_COMMISSION_NOT_FOUND',
   commissionCancelled: 'TEMPORA_COMMISSION_CANCELLED',
+  /** Semana 10: cambio de sede y encargado (ADR 0019). */
+  transferInvalid: 'TEMPORA_TRANSFER_INVALID',
+  /** Tiene una jornada abierta en la sede de origen: primero se cierra. */
+  transferOpenJourney: 'TEMPORA_TRANSFER_OPEN_JOURNEY',
+  /** Quien mueve no puede otorgar esos roles en la sede de destino (o quitarlos en la de origen). */
+  grantForbidden: 'TEMPORA_GRANT_FORBIDDEN',
+  actingLeaderInvalid: 'TEMPORA_ACTING_LEADER_INVALID',
+  /** La sede ya tiene un encargado vigente: se revoca y se designa otro. */
+  actingLeaderExists: 'TEMPORA_ACTING_LEADER_EXISTS',
+  actingLeaderNotFound: 'TEMPORA_ACTING_LEADER_NOT_FOUND',
+  actingLeaderEnded: 'TEMPORA_ACTING_LEADER_ENDED',
 } as const;
 
 /** Ubicación del teléfono al marcar. Se lee solo en ese momento (regla 5). */
@@ -360,7 +375,7 @@ export class CalendarDto extends createZodDto(
           z.object({
             id: z.string(),
             kind: z.enum(['late', 'early-exit', 'absence']),
-            status: z.enum(['pending', 'approved', 'rejected']),
+            status: z.enum(['pending', 'approved', 'rejected', 'disputed']),
           }),
         ),
       }),
@@ -435,11 +450,25 @@ export const JustificationSchema = z.object({
   kind: z.enum(['late', 'early-exit', 'absence']),
   attendanceRecordId: z.string().nullable(),
   reason: z.string(),
+  /** worker: la escribió el trabajador (la confirma o rechaza el líder); leader: el líder por él (la confirma o disputa el trabajador). */
+  author: z.enum(['worker', 'leader']),
+  submittedBy: z.string(),
   submittedAt: z.iso.datetime(),
-  status: z.enum(['pending', 'approved', 'rejected']),
+  /** disputed: en disputa, espera a Recursos Humanos (regla 12, ADR 0019). */
+  status: z.enum(['pending', 'approved', 'rejected', 'disputed']),
+  /** La otra parte que la confirmó o la rechazó. */
   resolvedBy: z.string().nullable(),
   resolvedAt: z.iso.datetime().nullable(),
   resolutionComment: z.string().nullable(),
+  disputedBy: z.string().nullable(),
+  disputedAt: z.iso.datetime().nullable(),
+  disputeComment: z.string().nullable(),
+  /** Decisión final de Recursos Humanos. */
+  arbitratedBy: z.string().nullable(),
+  arbitratedAt: z.iso.datetime().nullable(),
+  arbitrationComment: z.string().nullable(),
+  /** El trabajador puede disputarla ahora (lo que escribió el líder, o el rechazo de lo suyo). */
+  disputable: z.boolean(),
 });
 export class JustificationDto extends createZodDto(JustificationSchema) {}
 
@@ -459,10 +488,34 @@ export class RejectJustificationDto extends createZodDto(z.object({ comment: Rea
 
 export class JustificationQueryDto extends createZodDto(
   z.object({
-    status: z.enum(['pending', 'approved', 'rejected']).optional(),
+    status: z.enum(['pending', 'approved', 'rejected', 'disputed']).optional(),
     /** Rango de días de jornada; por omisión, los últimos 31 días. */
     from: DateString.optional(),
     to: DateString.optional(),
+  }),
+) {}
+
+/** El líder escribe la justificación de un trabajador; el trabajador la confirma o la disputa. */
+export class SubmitForWorkerDto extends createZodDto(
+  z.object({
+    userId: z.string().min(1).max(128),
+    workDate: DateString,
+    kind: z.enum(['late', 'early-exit', 'absence']),
+    reason: Reason,
+  }),
+) {}
+
+/** El trabajador lleva la justificación a Recursos Humanos, con su motivo. */
+export class DisputeJustificationDto extends createZodDto(z.object({ comment: Reason })) {}
+
+/** Recursos Humanos decide: aprobada o rechazada, con comentario. Es final. */
+export class ArbitrateJustificationDto extends createZodDto(
+  z.object({ decision: z.enum(['approved', 'rejected']), comment: Reason }),
+) {}
+
+export class DisputedListDto extends createZodDto(
+  z.object({
+    items: z.array(JustificationSchema.extend({ person: PersonSchema, siteName: z.string() })),
   }),
 ) {}
 
@@ -571,9 +624,18 @@ export const NoticeSchema = z.object({
   siteId: z.string(),
   /**
    * attendance-review: una jornada quedó por revisar; justification: llegó una justificación;
-   * overtime-limit: alguien se acerca o llegó al tope de horas extra dobles de la semana (ADR 0018).
+   * overtime-limit: alguien se acerca o llegó al tope de horas extra dobles de la semana (ADR 0018);
+   * justification-dispute: un trabajador llevó una justificación a RH; site-change: alguien llegó o se
+   * fue de la sede; acting-leader: se designó o revocó un encargado (ADR 0019).
    */
-  kind: z.enum(['attendance-review', 'justification', 'overtime-limit']),
+  kind: z.enum([
+    'attendance-review',
+    'justification',
+    'overtime-limit',
+    'justification-dispute',
+    'site-change',
+    'acting-leader',
+  ]),
   person: PersonSchema,
   workDate: z.string(),
   attendanceRecordId: z.string().nullable(),
@@ -581,7 +643,8 @@ export const NoticeSchema = z.object({
   /**
    * Motivos de revisión pendientes, el tipo de justificación (late, early-exit, absence) o, en
    * overtime-limit, el nivel ("near" o "reached"). En overtime-limit, workDate es el inicio de la
-   * semana de nómina y attendanceRecordId la jornada que lo causó.
+   * semana de nómina y attendanceRecordId la jornada que lo causó. En site-change: ["in" u "out",
+   * sede de origen, sede de destino]; en acting-leader: ["designated" o "revoked", hasta cuándo].
    */
   detail: z.array(z.string()),
   createdAt: z.iso.datetime(),
@@ -695,5 +758,76 @@ export class CommissionListDto extends createZodDto(
     date: z.string(),
     /** Vigentes y canceladas del día. */
     items: z.array(z.object({ person: PersonSchema, commission: CommissionSchema })),
+  }),
+) {}
+
+// ---------------------------------------------------------------------------------------------
+// Semana 10: cambio de sede y encargado (ADR 0019).
+
+export const SiteTransferSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  fromSiteId: z.string(),
+  toSiteId: z.string(),
+  /** Roles que se movieron (p. ej. "worker"). El de encargado no se mueve: se quita. */
+  roleKeys: z.array(z.string()),
+  reason: z.string(),
+  movedBy: z.string(),
+  movedAt: z.iso.datetime(),
+});
+export class SiteTransferDto extends createZodDto(SiteTransferSchema) {}
+
+export class TransferEmployeeDto extends createZodDto(
+  z.object({
+    /** Sede de destino, de la misma compañía y ya configurada en Tempora. */
+    toSiteId: z.string().min(1).max(128),
+    reason: Reason,
+  }),
+) {}
+
+export class SiteTransferListDto extends createZodDto(
+  z.object({
+    items: z.array(
+      SiteTransferSchema.extend({
+        person: PersonSchema,
+        fromSiteName: z.string(),
+        toSiteName: z.string(),
+      }),
+    ),
+  }),
+) {}
+
+export const ActingLeaderSchema = z.object({
+  id: z.string(),
+  siteId: z.string(),
+  userId: z.string(),
+  designatedBy: z.string(),
+  designatedAt: z.iso.datetime(),
+  /** Hasta cuándo es encargado (a lo más el fin del día o del turno). */
+  until: z.iso.datetime(),
+  reason: z.string(),
+  revokedAt: z.iso.datetime().nullable(),
+  revokedBy: z.string().nullable(),
+  revokeReason: z.string().nullable(),
+  /** Vigente ahora: no se revocó y no ha vencido. */
+  active: z.boolean(),
+});
+export class ActingLeaderDto extends createZodDto(ActingLeaderSchema) {}
+
+export class DesignateActingLeaderDto extends createZodDto(
+  z.object({
+    /** Trabajador de la sede. */
+    userId: z.string().min(1).max(128),
+    /** Hasta cuándo. Sin él, el fin del día (o del turno, si cruza la medianoche). */
+    until: z.iso.datetime({ offset: true }).nullable().default(null),
+    reason: Reason,
+  }),
+) {}
+
+export class RevokeActingLeaderDto extends createZodDto(z.object({ reason: Reason })) {}
+
+export class ActingLeaderListDto extends createZodDto(
+  z.object({
+    items: z.array(z.object({ person: PersonSchema, actingLeader: ActingLeaderSchema })),
   }),
 ) {}

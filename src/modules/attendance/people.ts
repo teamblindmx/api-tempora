@@ -64,6 +64,37 @@ export class PeopleDirectory {
     return new Map(rows.map((u) => [u.id, toPerson(u)]));
   }
 
+  /** Asignaciones vigentes de una persona en una sede, con la clave de su rol (cambio de sede, ADR 0019). */
+  async siteAssignments(
+    userId: string,
+    siteId: string,
+    at: Date,
+  ): Promise<{ id: string; roleId: string; roleKey: string; expiresAt: Date | null }[]> {
+    const { rows } = await this.auth.pool.query<{
+      id: string;
+      roleId: string;
+      roleKey: string;
+      expiresAt: Date | null;
+    }>(
+      `SELECT a.id, a."roleId", r.key AS "roleKey", a."expiresAt"
+         FROM "axedaAssignment" a
+         JOIN "axedaRole" r ON r.id = a."roleId"
+        WHERE a."userId" = $1 AND a."scopeType" = 'site' AND a."scopeId" = $2
+          AND (a."expiresAt" IS NULL OR a."expiresAt" > $3)
+        ORDER BY a."createdAt", a.id`,
+      [userId, siteId, at],
+    );
+    return rows;
+  }
+
+  /** Id de un rol por su clave. */
+  async roleId(key: string): Promise<string | null> {
+    const { rows } = await this.auth.pool.query<{ id: string }>(`SELECT id FROM "axedaRole" WHERE key = $1`, [
+      key,
+    ]);
+    return rows[0]?.id ?? null;
+  }
+
   /** Nombres de sedes de Axeda por id. */
   async siteNames(siteIds: readonly string[]): Promise<Map<string, string>> {
     if (siteIds.length === 0) return new Map();

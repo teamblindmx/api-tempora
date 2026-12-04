@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { justificationProblem } from './justification.js';
+import { authorOf, disputeProblem, isParty, justificationProblem } from './justification.js';
 
 const base = { workDate: '2026-12-01', today: '2026-12-02', workday: true };
 
@@ -45,5 +45,42 @@ describe('justificationProblem (regla 12, versión simple)', () => {
       'too-old',
     );
     expect(justificationProblem({ ...base, kind: 'late', record: rec, workDate: '2026-11-01' })).toBeNull();
+  });
+});
+
+describe('disputa (regla 12, ADR 0019)', () => {
+  const now = new Date('2026-12-10T12:00:00Z');
+  const parties = {
+    userId: 'w',
+    submittedAt: new Date('2026-12-09T12:00:00Z'),
+    resolvedBy: null,
+    resolvedAt: null,
+  };
+  it('la del líder, pendiente, la disputa el trabajador (y nadie más)', () => {
+    const j = { ...parties, status: 'pending' as const, submittedBy: 'l' };
+    expect(authorOf(j)).toBe('leader');
+    expect(disputeProblem(j, 'w', now)).toBeNull();
+    expect(disputeProblem(j, 'l', now)).toBe('not-yours');
+  });
+  it('la del trabajador solo se disputa si el líder la rechazó', () => {
+    const j = { ...parties, submittedBy: 'w' };
+    expect(disputeProblem({ ...j, status: 'pending' }, 'w', now)).toBe('not-disputable');
+    expect(disputeProblem({ ...j, status: 'approved', resolvedBy: 'l', resolvedAt: now }, 'w', now)).toBe(
+      'not-disputable',
+    );
+    expect(
+      disputeProblem({ ...j, status: 'rejected', resolvedBy: 'l', resolvedAt: now }, 'w', now),
+    ).toBeNull();
+  });
+  it('hasta 7 días', () => {
+    const j = { ...parties, status: 'pending' as const, submittedBy: 'l' };
+    expect(disputeProblem(j, 'w', new Date('2026-12-16T12:00:00Z'))).toBeNull();
+    expect(disputeProblem(j, 'w', new Date('2026-12-16T12:00:01Z'))).toBe('too-late');
+  });
+  it('Recursos Humanos no decide si es parte', () => {
+    const j = { ...parties, status: 'disputed' as const, submittedBy: 'w', resolvedBy: 'l', resolvedAt: now };
+    expect(isParty(j, 'w')).toBe(true);
+    expect(isParty(j, 'l')).toBe(true);
+    expect(isParty(j, 'rh')).toBe(false);
   });
 });
