@@ -27,6 +27,8 @@ export const PERMISSIONS = {
   justificationArbitrate: 'justification:arbitrate',
   /** Designar o revocar al encargado de una sede (ADR 0019). */
   actingLeaderDesignate: 'acting-leader:designate',
+  /** Crear cuadrillas, sus días de descanso y quién está en cada una (regla 16, ADR 0020). */
+  crewManage: 'crew:manage',
   reportExport: 'report:export',
   auditRead: 'audit:read',
 } as const;
@@ -53,6 +55,7 @@ export const TENANT_DATA_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.commissionAssign,
   PERMISSIONS.justificationArbitrate,
   PERMISSIONS.actingLeaderDesignate,
+  PERMISSIONS.crewManage,
   PERMISSIONS.reportExport,
   PERMISSIONS.auditRead,
 ]);
@@ -74,6 +77,8 @@ const leader = [
   P.commissionAssign,
   // Designa al encargado de su sede, con las reglas de ADR 0019 (el encargado no designa a otro).
   P.actingLeaderDesignate,
+  // Arma las cuadrillas de su sede y sus descansos (regla 16, ADR 0020).
+  P.crewManage,
 ];
 
 /**

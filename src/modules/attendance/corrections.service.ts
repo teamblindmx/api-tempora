@@ -25,7 +25,7 @@ import { MAX_WORKDAY_HOURS } from './rules/manual.js';
 import { overtimeMinutes } from './rules/overtime.js';
 import { pendingReview, withOffSchedule } from './rules/review.js';
 import { addDays, localDate, scheduledEnd } from './rules/workday.js';
-import { dayOf } from './work-calendar.js';
+import { dayOf, siteFor } from './work-calendar.js';
 
 const PROBLEM_MESSAGES: Record<CorrectionProblem, string> = {
   'nothing-to-change': 'Las horas que mandaste son las mismas que ya tiene',
@@ -152,7 +152,7 @@ export class CorrectionService {
         correctedBy: actorId,
       };
       if (plan.checkInChanged) {
-        const info = await dayOf(tx, companyId, site, workDate);
+        const info = await dayOf(tx, companyId, await siteFor(tx, companyId, site, r.userId), workDate);
         const lateness = evaluateLateness({
           checkInAt: plan.checkInAt,
           workDate,

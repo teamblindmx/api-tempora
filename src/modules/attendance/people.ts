@@ -95,6 +95,15 @@ export class PeopleDirectory {
     return rows[0]?.id ?? null;
   }
 
+  /** Nombre de una compañía, negocio o sede de Axeda (para el encabezado de un reporte). */
+  async scopeName(type: 'company' | 'business' | 'site', id: string): Promise<string | null> {
+    const table = { company: '"axedaCompany"', business: '"axedaBusiness"', site: '"axedaSite"' }[type];
+    const { rows } = await this.auth.pool.query<{ name: string }>(`SELECT name FROM ${table} WHERE id = $1`, [
+      id,
+    ]);
+    return rows[0]?.name ?? null;
+  }
+
   /** Nombres de sedes de Axeda por id. */
   async siteNames(siteIds: readonly string[]): Promise<Map<string, string>> {
     if (siteIds.length === 0) return new Map();

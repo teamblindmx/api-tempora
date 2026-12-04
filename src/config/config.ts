@@ -52,6 +52,49 @@ const EnvSchema = z.object({
   TWILIO_MESSAGING_SERVICE_SID: optional(
     z.string().regex(/^MG[0-9a-fA-F]{32}$/, 'debe ser MG seguido de 32 hex'),
   ),
+  /**
+   * WhatsApp con la API Cloud de Meta (ADR 0021): "off" no lo usa; "meta" manda por WhatsApp los
+   * códigos de acceso (el SMS queda de respaldo) y, de respaldo, las invitaciones.
+   */
+  WHATSAPP_PROVIDER: z.enum(['off', 'meta']).default('off'),
+  /** Token de un usuario del sistema de Meta con permiso whatsapp_business_messaging. */
+  WHATSAPP_ACCESS_TOKEN: optional(z.string().min(20)),
+  /** Id del número de WhatsApp Business (en el panel de Meta), no el número. */
+  WHATSAPP_PHONE_NUMBER_ID: optional(z.string().regex(/^\d{5,20}$/, 'solo dígitos')),
+  WHATSAPP_API_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/, 'como v25.0')
+    .default('v25.0'),
+  /** Plantilla de autenticación (botón "copiar código"). */
+  WHATSAPP_OTP_TEMPLATE: z
+    .string()
+    .regex(/^[a-z0-9_]{1,512}$/, 'minúsculas, números y guion bajo')
+    .default('tempora_codigo'),
+  /** Plantilla de utilidad con botón de enlace a /invitacion?token={{1}}. */
+  WHATSAPP_INVITATION_TEMPLATE: z
+    .string()
+    .regex(/^[a-z0-9_]{1,512}$/, 'minúsculas, números y guion bajo')
+    .default('tempora_invitacion'),
+  WHATSAPP_TEMPLATE_LANGUAGE: z
+    .string()
+    .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'como es_MX')
+    .default('es_MX'),
+  /**
+   * Notificaciones push de los avisos (ADR 0021): "console" las imprime (solo desarrollo) y
+   * "webpush" las envía con Web Push y llaves VAPID.
+   */
+  PUSH_PROVIDER: z.enum(['console', 'webpush']).default('console'),
+  /** Llaves VAPID: npx web-push generate-vapid-keys. La pública también la usa el frontend. */
+  VAPID_PUBLIC_KEY: optional(
+    z.string().regex(/^[A-Za-z0-9_-]{87}$/, 'llave pública VAPID (base64url, 65 bytes)'),
+  ),
+  VAPID_PRIVATE_KEY: optional(
+    z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'llave privada VAPID (base64url, 32 bytes)'),
+  ),
+  /** Contacto para los servicios de push: "mailto:soporte@tempora.mx" o una URL https. */
+  VAPID_SUBJECT: optional(
+    z.string().regex(/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/, 'mailto:correo o https://...'),
+  ),
   /** Proveedor de correo. "console" imprime el correo (solo desarrollo); "resend" lo envía (ADR 0017). */
   MAIL_PROVIDER: z.enum(['console', 'resend']).default('console'),
   RESEND_API_KEY: optional(z.string().regex(/^re_[A-Za-z0-9_]{8,}$/, 'debe empezar con re_')),
@@ -130,6 +173,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (missing.length > 0) {
       throw new ConfigError(
         `Configuración inválida:\n${missing.map((m) => `  - ${m}: hace falta con MAIL_PROVIDER=resend`).join('\n')}`,
+      );
+    }
+  }
+  if (config.NODE_ENV === 'production' && config.PUSH_PROVIDER === 'console') {
+    throw new ConfigError(
+      'Configuración inválida:\n  - PUSH_PROVIDER: "console" no envía notificaciones; en producción hace falta "webpush"',
+    );
+  }
+  if (config.PUSH_PROVIDER === 'webpush') {
+    const missing = [
+      !config.VAPID_PUBLIC_KEY && 'VAPID_PUBLIC_KEY',
+      !config.VAPID_PRIVATE_KEY && 'VAPID_PRIVATE_KEY',
+      !config.VAPID_SUBJECT && 'VAPID_SUBJECT',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new ConfigError(
+        `Configuración inválida:\n${missing.map((m) => `  - ${m}: hace falta con PUSH_PROVIDER=webpush`).join('\n')}`,
+      );
+    }
+  }
+  if (config.WHATSAPP_PROVIDER === 'meta') {
+    const missing = [
+      !config.WHATSAPP_ACCESS_TOKEN && 'WHATSAPP_ACCESS_TOKEN',
+      !config.WHATSAPP_PHONE_NUMBER_ID && 'WHATSAPP_PHONE_NUMBER_ID',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new ConfigError(
+        `Configuración inválida:\n${missing.map((m) => `  - ${m}: hace falta con WHATSAPP_PROVIDER=meta`).join('\n')}`,
       );
     }
   }

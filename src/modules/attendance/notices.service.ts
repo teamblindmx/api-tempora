@@ -5,6 +5,7 @@ import type { TransactionClient } from '../../database/prisma-client.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { PushDispatcher } from '../push/push.service.js';
 import { fail, fromDate, type RecordRow, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS, type NoticeSchema } from './attendance.schemas.js';
 import { type Person, PeopleDirectory } from './people.js';
@@ -56,7 +57,7 @@ type RecordForNotice = Pick<
  * Avisos para los líderes de una sede (regla 8, ADR 0015). Se escriben dentro de la transacción del
  * evento que los causa (una entrada o salida por revisar, una justificación), así que no hay aviso
  * sin evento ni evento sin aviso. Son de la sede: cuando un líder atiende uno, deja de estar
- * pendiente para todos. Las notificaciones push (después del 1 de enero) saldrán de aquí.
+ * pendiente para todos. Cada aviso nuevo sale también como notificación push (ADR 0021).
  */
 @Injectable()
 export class NoticeService {
@@ -66,7 +67,16 @@ export class NoticeService {
     private readonly people: PeopleDirectory,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly push: PushDispatcher,
   ) {}
+
+  /**
+   * Cada aviso nuevo nace esperando su notificación push (push_pending_since, ADR 0021); esta la
+   * manda cuando la transacción haga commit. Si se revierte, no sale nada.
+   */
+  private notify(companyId: string) {
+    this.push.afterCommit(companyId);
+  }
 
   /**
    * Deja el aviso de una jornada al día con lo que falta por revisar: lo crea, le pone los motivos
@@ -102,6 +112,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
+    this.notify(r.companyId);
   }
 
   /** Aviso de una justificación nueva. */
@@ -119,6 +130,7 @@ export class NoticeService {
         createdAt: j.submittedAt,
       },
     });
+    this.notify(j.companyId);
   }
 
   /** Aviso de una disputa (ADR 0019): el pendiente de la justificación queda atendido y se abre este. */
@@ -142,6 +154,7 @@ export class NoticeService {
         createdAt: j.disputedAt,
       },
     });
+    this.notify(j.companyId);
   }
 
   /** Aviso sin jornada ni justificación: cambio de sede o encargado (ADR 0019). */
@@ -168,6 +181,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
+    this.notify(n.companyId);
   }
 
   /** Al resolver una justificación, su aviso queda atendido. */
@@ -206,10 +220,17 @@ export class NoticeService {
     if (existing.some((n) => n.detail[0] === level || n.detail[0] === 'reached')) return;
     const open = existing.find((n) => !n.readAt);
     if (open) {
+      // Subir de "near" a "reached" vuelve a notificar.
       await tx.notice.update({
         where: { id: open.id },
-        data: { detail: [level], attendanceRecordId: r.recordId, siteId: r.siteId },
+        data: {
+          detail: [level],
+          attendanceRecordId: r.recordId,
+          siteId: r.siteId,
+          pushPendingSince: new Date(),
+        },
       });
+      this.notify(r.companyId);
       return;
     }
     await tx.notice.create({
@@ -224,6 +245,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
+    this.notify(r.companyId);
   }
 
   private context() {

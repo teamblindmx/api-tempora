@@ -47,6 +47,10 @@ administrada (Railway, Render, Fly o similar) y PostgreSQL 16 es un servicio adm
 | `SMS_PROVIDER`                                                  | `twilio` (con `console` la API no arranca en producción)                             |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_AUTH_TOKEN` | API key de Twilio (mejor que el Auth Token de la cuenta)                             |
 | `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`                  | Remitente                                                                            |
+| `WHATSAPP_PROVIDER`                                             | `meta` cuando la cuenta y las plantillas estén aprobadas (ADR 0021); si no, `off`    |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`             | Token del usuario del sistema de Meta e id del número                                |
+| `PUSH_PROVIDER`                                                 | `webpush` (con `console` la API no arranca en producción)                            |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`        | Llaves de `npx web-push generate-vapid-keys` (una vez) y `mailto:` de contacto       |
 | `PRIVACY_NOTICE_VERSION`                                        | La versión del aviso que revisó el abogado                                           |
 | `DB_POOL_MAX`, `AUTH_POOL_MAX`                                  | 10 y 5; que la suma no pase del límite de conexiones del plan de Postgres            |
 

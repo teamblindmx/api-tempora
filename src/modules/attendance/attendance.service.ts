@@ -27,7 +27,7 @@ import { overtimeMinutes } from './rules/overtime.js';
 import { localDate, scheduledEnd } from './rules/workday.js';
 import { NoticeService } from './notices.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
-import { dayOf } from './work-calendar.js';
+import { dayOf, siteFor } from './work-calendar.js';
 
 const MIN = 60_000;
 
@@ -171,7 +171,7 @@ export class AttendanceService {
         if (existing) this.alreadyCheckedIn();
 
         const shift = shiftOf(site);
-        const day = await dayOf(tx, companyId, site, today);
+        const day = await dayOf(tx, companyId, await siteFor(tx, companyId, site, userId), today);
         const lateness = evaluateLateness({
           checkInAt: now,
           workDate: today,
@@ -377,7 +377,7 @@ export class AttendanceService {
           orderBy: { workDate: 'desc' },
           take: 31,
         }),
-        dayOf(tx, companyId, site, today),
+        siteFor(tx, companyId, site, userId).then((s) => dayOf(tx, companyId, s, today)),
       ]);
       const auths = await tx.overtimeAuthorization.findMany({
         where: {

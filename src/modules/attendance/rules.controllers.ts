@@ -19,6 +19,10 @@ import { PrivacyAcceptedGuard } from '../privacy/privacy.module.js';
 import {
   ApproveJustificationDto,
   ActingLeaderDto,
+  CrewDto,
+  CrewListDto,
+  CrewMemberDto,
+  SaveCrewDto,
   ActingLeaderListDto,
   ArbitrateJustificationDto,
   DesignateActingLeaderDto,
@@ -57,6 +61,7 @@ import { OvertimeService } from './overtime.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { SettingsService } from './settings.service.js';
 import { CommissionService } from './commission.service.js';
+import { CrewService } from './crew.service.js';
 import { ActingLeaderService } from './acting-leader.service.js';
 import { SiteTransferService } from './site-transfer.service.js';
 
@@ -392,6 +397,72 @@ class ActingLeaderController {
   }
 }
 
+/** Cuadrillas de la sede (regla 16, ADR 0020): grupos con sus propios días de descanso. */
+@ApiTags('cuadrillas')
+@Controller('sites/:siteId/crews')
+class CrewController {
+  constructor(private readonly crews: CrewService) {}
+
+  /** Las cuadrillas con su gente, los descansos de la sede y quién no está en ninguna. */
+  @Get()
+  @RequirePermission(PERMISSIONS.attendanceRead, { site: 'siteId' })
+  @ZodResponse({ type: CrewListDto })
+  list(@Param('siteId') _siteId: string) {
+    return this.crews.list();
+  }
+
+  @Post()
+  @RequirePermission(PERMISSIONS.crewManage, { site: 'siteId' })
+  @ZodResponse({ status: 201, type: CrewDto })
+  create(@Param('siteId') _siteId: string, @Body() body: SaveCrewDto) {
+    return this.crews.create(body);
+  }
+
+  /** Cambia el nombre o los días de descanso (vale también para cómo se ven los días pasados). */
+  @Put(':id')
+  @RequirePermission(PERMISSIONS.crewManage, { site: 'siteId' })
+  @ZodResponse({ type: CrewDto })
+  update(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: SaveCrewDto,
+  ) {
+    return this.crews.update(id, body);
+  }
+
+  /** Borra una cuadrilla vacía. */
+  @Delete(':id')
+  @HttpCode(204)
+  @RequirePermission(PERMISSIONS.crewManage, { site: 'siteId' })
+  async remove(@Param('siteId') _siteId: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    await this.crews.remove(id);
+  }
+
+  /** Pone a alguien de la sede en la cuadrilla; si estaba en otra, lo mueve. */
+  @Put(':id/members/:userId')
+  @RequirePermission(PERMISSIONS.crewManage, { site: 'siteId' })
+  @ZodResponse({ type: CrewMemberDto })
+  addMember(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.crews.addMember(id, userId);
+  }
+
+  /** Lo saca de la cuadrilla: vuelve a descansar los días de la sede. */
+  @Delete(':id/members/:userId')
+  @HttpCode(204)
+  @RequirePermission(PERMISSIONS.crewManage, { site: 'siteId' })
+  async removeMember(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('userId') userId: string,
+  ) {
+    await this.crews.removeMember(id, userId);
+  }
+}
+
 /** Ajustes de nómina de la compañía (ADR 0018). */
 @ApiTags('ajustes')
 @Controller('companies/:companyId/settings')
@@ -424,4 +495,5 @@ export const RULES_CONTROLLERS = [
   CommissionController,
   SiteTransferController,
   ActingLeaderController,
+  CrewController,
 ];

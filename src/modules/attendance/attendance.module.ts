@@ -19,6 +19,7 @@ import { RequirePermission } from '../../auth/require-permission.decorator.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { PrivacyAcceptedGuard, PrivacyModule } from '../privacy/privacy.module.js';
+import { PushModule } from '../push/push.module.js';
 import {
   AttendanceRecordDto,
   CheckInDto,
@@ -38,6 +39,8 @@ import { OvertimeService } from './overtime.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { SettingsService } from './settings.service.js';
 import { CommissionService } from './commission.service.js';
+import { CrewService } from './crew.service.js';
+import { AttemptCounterModule, DbThrottlerStorage } from './attempt-counter.storage.js';
 import { ActingLeaderService } from './acting-leader.service.js';
 import { SiteTransferService } from './site-transfer.service.js';
 import { PeopleDirectory } from './people.js';
@@ -144,7 +147,17 @@ class AttendanceController {
   imports: [
     AuditModule,
     PrivacyModule,
-    ThrottlerModule.forRoot([{ name: 'check-in', limit: CHECK_IN_LIMIT, ttl: 60_000 }]),
+    // Los avisos nuevos salen también como notificación push (ADR 0021).
+    PushModule,
+    // El tope se cuenta en la base (ADR 0020): vale con varias instancias de la API.
+    ThrottlerModule.forRootAsync({
+      imports: [AttemptCounterModule],
+      inject: [DbThrottlerStorage],
+      useFactory: (storage: DbThrottlerStorage) => ({
+        throttlers: [{ name: 'check-in', limit: CHECK_IN_LIMIT, ttl: 60_000 }],
+        storage,
+      }),
+    }),
   ],
   controllers: [
     DailyCodeController,
@@ -162,6 +175,7 @@ class AttendanceController {
     SettingsService,
     CommissionService,
     SiteTransferService,
+    CrewService,
     ActingLeaderService,
     JustificationService,
     HolidaysService,

@@ -24,7 +24,7 @@ import {
   type JustificationProblem,
 } from './rules/justification.js';
 import { addDays, localDate } from './rules/workday.js';
-import { dayOf } from './work-calendar.js';
+import { dayOf, siteFor } from './work-calendar.js';
 
 type JustificationRow = NonNullable<Awaited<ReturnType<TransactionClient['justification']['findFirst']>>>;
 
@@ -149,7 +149,7 @@ export class JustificationService {
             'Esa jornada es de otra sede',
           );
         }
-        const info = await dayOf(tx, companyId, site, input.workDate);
+        const info = await dayOf(tx, companyId, await siteFor(tx, companyId, site, userId), input.workDate);
         const problem = justificationProblem({
           kind: input.kind,
           workDate: input.workDate,

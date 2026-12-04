@@ -24,15 +24,25 @@ import {
   ManualCheckOutDto,
   SiteDayDto,
 } from './attendance.schemas.js';
-import { ExportService, XLSX_TYPE } from './export.service.js';
+import { ExportService, PDF_TYPE, XLSX_TYPE } from './export.service.js';
 import { LeaderService } from './leader.service.js';
 
-const xlsxResponse = (file: { buffer: Buffer; fileName: string }) =>
+const fileResponse = (type: string) => (file: { buffer: Buffer; fileName: string }) =>
   new StreamableFile(file.buffer, {
-    type: XLSX_TYPE,
+    type,
     disposition: `attachment; filename="${file.fileName}"`,
     length: file.buffer.length,
   });
+const xlsxResponse = fileResponse(XLSX_TYPE);
+const pdfResponse = fileResponse(PDF_TYPE);
+
+const PdfDocs = () => (target: object, key: string | symbol, descriptor: PropertyDescriptor) => {
+  ApiProduces(PDF_TYPE)(target, key, descriptor);
+  ApiOkResponse({
+    description: 'PDF carta horizontal: resumen por persona y detalle de sus días, con lugar para firmar',
+    content: { [PDF_TYPE]: { schema: { type: 'string', format: 'binary' } } },
+  })(target, key, descriptor);
+};
 
 const XlsxDocs = () => (target: object, key: string | symbol, descriptor: PropertyDescriptor) => {
   ApiProduces(XLSX_TYPE)(target, key, descriptor);
@@ -107,9 +117,17 @@ class LeaderController {
   async export(@Param('siteId') _siteId: string, @Query() query: ExportQueryDto) {
     return xlsxResponse(await this.exports.xlsx(query.from, query.to));
   }
+
+  /** Lo mismo en PDF, para imprimir y firmar (ADR 0020). */
+  @Get('export/pdf')
+  @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
+  @PdfDocs()
+  async exportPdf(@Param('siteId') _siteId: string, @Query() query: ExportQueryDto) {
+    return pdfResponse(await this.exports.pdf(query.from, query.to));
+  }
 }
 
-/** Excel para nómina de un negocio o de toda la compañía (administradores). */
+/** Excel y PDF para nómina de un negocio o de toda la compañía (administradores). */
 @ApiTags('jornada')
 @Controller()
 class ExportController {
@@ -127,6 +145,20 @@ class ExportController {
   @XlsxDocs()
   async company(@Param('companyId') _companyId: string, @Query() query: ExportQueryDto) {
     return xlsxResponse(await this.exports.xlsx(query.from, query.to));
+  }
+
+  @Get('businesses/:businessId/attendance/export/pdf')
+  @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
+  @PdfDocs()
+  async businessPdf(@Param('businessId') _businessId: string, @Query() query: ExportQueryDto) {
+    return pdfResponse(await this.exports.pdf(query.from, query.to));
+  }
+
+  @Get('companies/:companyId/attendance/export/pdf')
+  @RequirePermission(PERMISSIONS.reportExport, { company: 'companyId' })
+  @PdfDocs()
+  async companyPdf(@Param('companyId') _companyId: string, @Query() query: ExportQueryDto) {
+    return pdfResponse(await this.exports.pdf(query.from, query.to));
   }
 }
 

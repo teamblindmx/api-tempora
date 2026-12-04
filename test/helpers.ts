@@ -5,8 +5,12 @@ import request from 'supertest';
 import { inject } from 'vitest';
 import { createApp } from '../src/app.factory.js';
 import type { AuthService } from '../src/auth/auth.js';
+import { phoneText } from '../src/auth/messaging.js';
 import type { RoleKey } from '../src/auth/permissions.js';
 import { type AppConfig, loadConfig } from '../src/config/config.js';
+import type { PushPayload } from '../src/modules/push/push.rules.js';
+import type { PushOptions } from '../src/modules/push/push.sender.js';
+import { PushDispatcher } from '../src/modules/push/push.service.js';
 
 export const FRONTEND = 'http://localhost:5173';
 
@@ -54,14 +58,30 @@ export interface TestApp {
   openapi: Record<string, unknown>;
   /** Último correo (verificación o invitación) por destinatario: el enlace. */
   outbox: Map<string, string>;
-  /** Último SMS por número. */
+  /** Último mensaje al teléfono por número, como texto. */
   sms: Map<string, string>;
+  /** Canal que se pidió para el último mensaje de cada número (`?channel=`), si se pidió. */
+  smsChannel: Map<string, string | undefined>;
+  /** Notificaciones push enviadas (ADR 0021), en orden. */
+  pushes: { endpoint: string; payload: PushPayload; options: PushOptions }[];
+  /** Respuesta del servicio de push falso por endpoint (por omisión, "sent"). */
+  pushReply: Map<string, 'sent' | 'gone' | 'error'>;
+  /** Espera a que salgan los push pendientes. */
+  pushIdle(): Promise<void>;
   close(): Promise<void>;
 }
 
 export async function startApp(overrides: Record<string, string> = {}): Promise<TestApp> {
+  // Los límites de Better Auth se guardan en la base (ADR 0020) y la base es la misma para todos los
+  // archivos: cada archivo empieza sin intentos contados, como empezaba con la cuenta en memoria.
+  const owner = new pg.Client({ connectionString: inject('env')['DATABASE_URL_OWNER'] });
+  await owner.connect();
+  await owner.query('DELETE FROM auth."rateLimit"').finally(() => owner.end());
   const outbox = new Map<string, string>();
   const sms = new Map<string, string>();
+  const smsChannel = new Map<string, string | undefined>();
+  const pushes: TestApp['pushes'] = [];
+  const pushReply: TestApp['pushReply'] = new Map();
   const { app, auth, openapi } = await createApp(testConfig(overrides), {
     mailer: {
       async sendVerificationEmail(to, url) {
@@ -71,9 +91,19 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
         outbox.set(to, url);
       },
     },
-    sms: {
-      async send(to, text) {
-        sms.set(to, text);
+    phone: {
+      async send(to, message, prefer) {
+        sms.set(to, phoneText(message));
+        smsChannel.set(to, prefer);
+      },
+    },
+    push: {
+      async send(target, payload, options) {
+        const reply = pushReply.get(target.endpoint) ?? 'sent';
+        if (reply === 'error') throw new Error('servicio de push caído');
+        if (reply === 'sent')
+          pushes.push({ endpoint: target.endpoint, payload: JSON.parse(payload), options });
+        return reply;
       },
     },
   });
@@ -84,6 +114,10 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
     openapi: openapi as never,
     outbox,
     sms,
+    smsChannel,
+    pushes,
+    pushReply,
+    pushIdle: () => app.get(PushDispatcher).idle(),
     close: () => app.close(),
   };
 }
@@ -248,6 +282,7 @@ export function as(t: TestApp, user: TestUser) {
     get: (path: string) => withAuth(request(t.server).get(path)),
     post: (path: string, body?: object) => withAuth(request(t.server).post(path)).send(body ?? {}),
     put: (path: string, body?: object) => withAuth(request(t.server).put(path)).send(body ?? {}),
+    delete: (path: string) => withAuth(request(t.server).delete(path)),
   };
 }
 

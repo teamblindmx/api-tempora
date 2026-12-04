@@ -49,6 +49,14 @@ describe('loadConfig', () => {
     MAIL_FROM: 'Tempora <no-responder@tempora.mx>',
   };
 
+  /** Notificaciones push de verdad (ADR 0021). */
+  const webpush = {
+    PUSH_PROVIDER: 'webpush',
+    VAPID_PUBLIC_KEY: 'B' + 'a'.repeat(86),
+    VAPID_PRIVATE_KEY: 'c'.repeat(43),
+    VAPID_SUBJECT: 'mailto:soporte@tempora.mx',
+  };
+
   it('en producción no acepta el SMS de consola', () => {
     expect(() =>
       loadConfig({ ...valid, ...resend, NODE_ENV: 'production', BETTER_AUTH_URL: 'https://api.tempora.mx' }),
@@ -99,6 +107,7 @@ describe('loadConfig', () => {
       const c = loadConfig({
         ...twilio,
         ...resend,
+        ...webpush,
         NODE_ENV: 'production',
         BETTER_AUTH_URL: 'https://api.tempora.mx',
       });
@@ -118,6 +127,64 @@ describe('loadConfig', () => {
 
     it('rechaza un SID con formato incorrecto', () => {
       expect(() => loadConfig({ ...twilio, TWILIO_ACCOUNT_SID: 'AC123' })).toThrow(/TWILIO_ACCOUNT_SID/);
+    });
+  });
+
+  describe('Push (ADR 0021)', () => {
+    it('en producción no acepta el push de consola', () => {
+      expect(() =>
+        loadConfig({
+          ...valid,
+          ...resend,
+          NODE_ENV: 'production',
+          BETTER_AUTH_URL: 'https://api.tempora.mx',
+          SMS_PROVIDER: 'twilio',
+          TWILIO_ACCOUNT_SID: 'AC' + 'a'.repeat(32),
+          TWILIO_AUTH_TOKEN: 'b'.repeat(32),
+          TWILIO_FROM: '+15005550006',
+        }),
+      ).toThrow(/PUSH_PROVIDER/);
+    });
+
+    it.each(['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'])('falla si falta %s', (key) => {
+      expect(() => loadConfig({ ...valid, ...webpush, [key]: '' })).toThrow(key);
+    });
+
+    it('rechaza llaves o contacto con formato incorrecto', () => {
+      expect(() => loadConfig({ ...valid, ...webpush, VAPID_PUBLIC_KEY: 'corta' })).toThrow(
+        /VAPID_PUBLIC_KEY/,
+      );
+      expect(() => loadConfig({ ...valid, ...webpush, VAPID_SUBJECT: 'soporte' })).toThrow(/VAPID_SUBJECT/);
+    });
+  });
+
+  describe('WhatsApp (ADR 0021)', () => {
+    const meta = {
+      ...valid,
+      WHATSAPP_PROVIDER: 'meta',
+      WHATSAPP_ACCESS_TOKEN: 'EAAG' + 'x'.repeat(40),
+      WHATSAPP_PHONE_NUMBER_ID: '123456789012345',
+    };
+
+    it('por omisión está apagado; con meta toma versión, plantillas e idioma de omisión', () => {
+      expect(loadConfig(valid).WHATSAPP_PROVIDER).toBe('off');
+      const c = loadConfig(meta);
+      expect([c.WHATSAPP_API_VERSION, c.WHATSAPP_OTP_TEMPLATE, c.WHATSAPP_TEMPLATE_LANGUAGE]).toEqual([
+        'v25.0',
+        'tempora_codigo',
+        'es_MX',
+      ]);
+    });
+
+    it.each(['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'])('falla si falta %s', (key) => {
+      expect(() => loadConfig({ ...meta, [key]: '' })).toThrow(key);
+    });
+
+    it('rechaza un id de número o una versión con formato incorrecto', () => {
+      expect(() => loadConfig({ ...meta, WHATSAPP_PHONE_NUMBER_ID: '+52 55' })).toThrow(
+        /WHATSAPP_PHONE_NUMBER_ID/,
+      );
+      expect(() => loadConfig({ ...meta, WHATSAPP_API_VERSION: '25' })).toThrow(/WHATSAPP_API_VERSION/);
     });
   });
 
