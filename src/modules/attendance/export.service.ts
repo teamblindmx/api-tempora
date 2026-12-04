@@ -11,7 +11,15 @@ import { asKind, asStatus } from './rules/justification.js';
 import { ATTENDANCE_ERRORS, type AttendanceRecord } from './attendance.schemas.js';
 import { PeopleDirectory } from './people.js';
 import { daysInRange, EXPORT_MAX_DAYS } from './rules/panel.js';
-import { localDate, wallClock } from './rules/workday.js';
+import { localDate, scheduledEnd, wallClock } from './rules/workday.js';
+import { commissionMinutes } from './rules/commission.js';
+import { type OvertimeDay, overtimeDays, totalsOf, weekStartDay } from './overtime-week.service.js';
+
+/** "HH:MM" en la zona de la sede. */
+const wallTime = (d: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('es-MX', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(
+    d,
+  );
 import { pendingReview } from './rules/review.js';
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -50,6 +58,22 @@ interface Row {
   checkOutAt: Date | null;
   day: DayInfo;
   justifications: string;
+  /** Dobles y triples del día (null sin horario o sin salida). */
+  split: OvertimeDay | null;
+}
+
+/** Un día en comisión, con o sin jornada marcada (regla 11). */
+interface CommissionRowOut {
+  siteName: string;
+  name: string;
+  userId: string;
+  timezone: string;
+  workDate: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  minutes: number | null;
+  reason: string;
+  withRecord: boolean;
 }
 
 /**
@@ -96,18 +120,35 @@ export class ExportService {
         take: 100_000,
       });
       const range = { gte: toDate(from), lte: toDate(to) };
-      const [holidays, auths, justifications] = await Promise.all([
+      const scopeWhere = siteId ? { siteId } : businessId ? { site: { businessId } } : {};
+      const [holidays, auths, justifications, commissions, startDay] = await Promise.all([
         tx.holiday.findMany({ where: { companyId, date: range } }),
         tx.overtimeAuthorization.findMany({ where: { companyId, workDate: range } }),
         tx.justification.findMany({ where: { companyId, workDate: range }, orderBy: { submittedAt: 'asc' } }),
+        tx.commission.findMany({
+          where: { companyId, workDate: range, cancelledAt: null, ...scopeWhere },
+          include: { site: true },
+          orderBy: [{ workDate: 'asc' }, { startsAt: 'asc' }],
+        }),
+        weekStartDay(tx, companyId),
       ]);
+      // Dobles y triples (regla 15): con la semana de nómina completa de `from`, en todas las sedes.
+      const overtime = await overtimeDays(
+        tx,
+        companyId,
+        rows.map((r) => r.userId),
+        from,
+        to,
+        now,
+        startDay,
+      );
       await this.audit.record(tx, companyId, {
         action: 'attendance.export',
         targetType: scope?.type ?? 'company',
         targetId: scope?.id ?? companyId,
         after: { from, to, rows: rows.length, format: 'xlsx' },
       });
-      return { rows, holidays, auths, justifications };
+      return { rows, holidays, auths, justifications, commissions, overtime };
     });
     // Un festivo de la sede gana al de la compañía (mismo criterio que work-calendar.ts).
     const holidayName = (recordSite: string, date: string) =>
@@ -121,10 +162,13 @@ export class ExportService {
         .map((j) => `${JUSTIFICATION_LABEL[asKind(j.kind)]} (${JSTATUS_LABEL[asStatus(j.status)]})`)
         .join(', ');
     const records = data.rows;
+    const commissionOf = new Map(data.commissions.map((c) => [dayKey(c.userId, c.workDate), c]));
+    const splitOf = (userId: string, date: string) =>
+      data.overtime.get(userId)?.find((d) => d.date === date) ?? null;
 
     const [people, siteNames] = await Promise.all([
-      this.people.people(records.map((r) => r.userId)),
-      this.people.siteNames(records.map((r) => r.siteId)),
+      this.people.people([...records, ...data.commissions].map((r) => r.userId)),
+      this.people.siteNames([...records, ...data.commissions].map((r) => r.siteId)),
     ]);
     const rows: Row[] = records
       .map((r) => {
@@ -138,11 +182,22 @@ export class ExportService {
           phone: p?.phoneNumber ?? '',
           email: p?.email ?? '',
           timezone: r.site.timezone,
-          record: toRecordDto(r, localDate(now, r.site.timezone), shiftOf(r.site), {
-            timezone: r.site.timezone,
-            now,
-            authorization: authOf.get(dayKey(r.userId, r.workDate)) ?? null,
-          }),
+          record: toRecordDto(
+            r,
+            localDate(now, r.site.timezone),
+            shiftOf(r.site),
+            {
+              timezone: r.site.timezone,
+              now,
+              authorization: authOf.get(dayKey(r.userId, r.workDate)) ?? null,
+            },
+            {
+              commission: commissionOf.get(dayKey(r.userId, r.workDate)) ?? null,
+              timezone: r.site.timezone,
+              lateToleranceMin: r.site.lateToleranceMin,
+            },
+          ),
+          split: splitOf(r.userId, date),
           checkInAt: r.checkInAt,
           checkOutAt: r.checkOutAt,
         };
@@ -154,6 +209,31 @@ export class ExportService {
           a.record.workDate.localeCompare(b.record.workDate),
       );
 
+    const withRecord = new Set(records.map((r) => dayKey(r.userId, r.workDate)));
+    const commissionRows: CommissionRowOut[] = data.commissions
+      .map((c) => {
+        const date = fromDate(c.workDate);
+        const shift = shiftOf(c.site);
+        return {
+          siteName: siteNames.get(c.siteId) ?? c.siteId,
+          name: people.get(c.userId)?.name ?? c.userId,
+          userId: c.userId,
+          timezone: c.site.timezone,
+          workDate: date,
+          startsAt: c.startsAt,
+          endsAt: c.endsAt,
+          minutes: commissionMinutes(c, shift ? scheduledEnd(date, shift, c.site.timezone) : null),
+          reason: c.reason,
+          withRecord: withRecord.has(dayKey(c.userId, c.workDate)),
+        };
+      })
+      .toSorted(
+        (a, b) =>
+          a.siteName.localeCompare(b.siteName, 'es') ||
+          a.name.localeCompare(b.name, 'es') ||
+          a.workDate.localeCompare(b.workDate),
+      );
+
     const buffer = await writeXlsxFile([
       {
         sheet: 'Jornadas',
@@ -163,8 +243,14 @@ export class ExportService {
       },
       {
         sheet: 'Resumen',
-        data: this.summary(rows),
+        data: this.summary(rows, commissionRows),
         columns: SUMMARY_WIDTHS.map((width) => ({ width })),
+        stickyRowsCount: 1,
+      },
+      {
+        sheet: 'Comisiones',
+        data: this.commissions(commissionRows),
+        columns: COMMISSION_WIDTHS.map((width) => ({ width })),
         stickyRowsCount: 1,
       },
     ]).toBuffer();
@@ -188,6 +274,8 @@ export class ExportService {
       'Entrada tardía (código vencido)',
       'Horas extra autorizadas',
       'Tiempo no autorizado (horas)',
+      'Extra dobles (horas)',
+      'Extra triples (horas)',
       'Estado',
       'Tipo de salida',
       'Motivo de salida',
@@ -198,10 +286,21 @@ export class ExportService {
       'Revisado',
       'Corregida',
       'Justificaciones',
+      'Comisión',
       'Id de usuario',
     ].map(bold);
     const data: SheetData = [header];
     for (const { record: r, ...row } of rows) {
+      const c = r.commission;
+      const commission = c
+        ? [
+            `${wallTime(new Date(c.startsAt), row.timezone)} a ${c.endsAt ? wallTime(new Date(c.endsAt), row.timezone) : 'cierre'}`,
+            c.reason,
+            r.lateExcused ? 'retardo excusado' : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
       const label = (x: string) => REVIEW_LABEL[x] ?? x;
       const comments = [
         r.checkInComment && `Entrada: ${r.checkInComment}`,
@@ -231,6 +330,8 @@ export class ExportService {
         r.overtime?.unauthorizedMinutes != null
           ? { value: hours(r.overtime.unauthorizedMinutes), format: '0.00' }
           : null,
+        row.split ? { value: hours(row.split.doubleMinutes), format: '0.00' } : null,
+        row.split ? { value: hours(row.split.tripleMinutes), format: '0.00' } : null,
         STATUS_LABEL[r.status],
         r.checkOutKind ? KIND_LABEL[r.checkOutKind] : '',
         r.checkOutKind === 'early' ? (r.checkOutReason ?? '') : '',
@@ -244,6 +345,7 @@ export class ExportService {
           ? { value: wallClock(new Date(r.correctedAt), row.timezone), format: 'dd/mm/yyyy hh:mm' }
           : null,
         row.justifications,
+        commission,
         r.userId,
       ]);
     }
@@ -251,7 +353,7 @@ export class ExportService {
   }
 
   /** Una fila por persona y sede: días, horas y lo que hay que revisar antes de pagar. */
-  private summary(rows: Row[]): SheetData {
+  private summary(rows: Row[], commissionRows: CommissionRowOut[]): SheetData {
     const header = [
       'Sede',
       'Empleado',
@@ -264,6 +366,9 @@ export class ExportService {
       'Retardos',
       'Horas extra autorizadas',
       'Tiempo no autorizado (horas)',
+      'Extra dobles (horas)',
+      'Extra triples (horas)',
+      'Días en comisión sin jornada',
       'Domingos trabajados',
       'Descansos trabajados',
       'Festivos trabajados',
@@ -271,21 +376,38 @@ export class ExportService {
     ].map(bold);
     const groups = new Map<
       string,
-      { siteName: string; name: string; userId: string; recs: AttendanceRecord[]; days: DayInfo[] }
+      {
+        siteName: string;
+        name: string;
+        userId: string;
+        recs: AttendanceRecord[];
+        days: DayInfo[];
+        splits: OvertimeDay[];
+        commissionOnly: number;
+      }
     >();
-    for (const row of rows) {
-      const key = `${row.siteName}\u0000${row.record.userId}`;
+    const groupOf = (siteName: string, name: string, userId: string) => {
+      const key = `${siteName}\u0000${userId}`;
       const g = groups.get(key) ?? {
-        siteName: row.siteName,
-        name: row.name,
-        userId: row.record.userId,
+        siteName,
+        name,
+        userId,
         recs: [],
         days: [],
+        splits: [],
+        commissionOnly: 0,
       };
+      groups.set(key, g);
+      return g;
+    };
+    for (const row of rows) {
+      const g = groupOf(row.siteName, row.name, row.record.userId);
       g.recs.push(row.record);
       g.days.push(row.day);
-      groups.set(key, g);
+      if (row.split) g.splits.push(row.split);
     }
+    // Regla 11: un día en comisión sin jornada cuenta como trabajado; se ve aparte para nómina.
+    for (const c of commissionRows) if (!c.withRecord) groupOf(c.siteName, c.name, c.userId).commissionOnly++;
     const data: SheetData = [header];
     for (const g of groups.values()) {
       data.push([
@@ -306,6 +428,9 @@ export class ExportService {
           value: hours(g.recs.reduce((s, r) => s + (r.overtime?.unauthorizedMinutes ?? 0), 0)),
           format: '0.00',
         },
+        { value: hours(totalsOf(g.splits).doubleMinutes), format: '0.00' },
+        { value: hours(totalsOf(g.splits).tripleMinutes), format: '0.00' },
+        g.commissionOnly,
         g.days.filter((d) => d.sunday).length,
         g.days.filter((d) => d.dayType === 'rest').length,
         g.days.filter((d) => d.dayType === 'holiday').length,
@@ -314,9 +439,44 @@ export class ExportService {
     }
     return data;
   }
+
+  /** Comisiones vigentes del rango (regla 11), con o sin jornada marcada. */
+  private commissions(rows: CommissionRowOut[]): SheetData {
+    const header = [
+      'Sede',
+      'Empleado',
+      'Fecha',
+      'Desde',
+      'Hasta',
+      'Horas en comisión',
+      'Con jornada marcada',
+      'Motivo',
+      'Id de usuario',
+    ].map(bold);
+    const data: SheetData = [header];
+    for (const c of rows) {
+      data.push([
+        c.siteName,
+        c.name,
+        { value: toDate(c.workDate), format: 'dd/mm/yyyy' },
+        { value: wallClock(c.startsAt, c.timezone), format: 'dd/mm/yyyy hh:mm' },
+        c.endsAt
+          ? { value: wallClock(c.endsAt, c.timezone), format: 'dd/mm/yyyy hh:mm' }
+          : 'Cierre del turno',
+        c.minutes != null ? { value: hours(c.minutes), format: '0.00' } : null,
+        c.withRecord ? 'Sí' : 'No',
+        c.reason,
+        c.userId,
+      ]);
+    }
+    return data;
+  }
 }
 
+const COMMISSION_WIDTHS = [18, 28, 12, 17, 17, 12, 12, 40, 28];
+
 const DETAIL_WIDTHS = [
-  18, 28, 16, 28, 12, 22, 9, 17, 17, 8, 9, 14, 14, 12, 14, 16, 14, 30, 20, 20, 40, 30, 30, 17, 30, 28,
+  18, 28, 16, 28, 12, 22, 9, 17, 17, 8, 9, 14, 14, 12, 14, 12, 12, 16, 14, 30, 20, 20, 40, 30, 30, 17, 30, 40,
+  28,
 ];
-const SUMMARY_WIDTHS = [18, 28, 16, 10, 18, 18, 20, 26, 10, 14, 14, 12, 12, 12, 28];
+const SUMMARY_WIDTHS = [18, 28, 16, 10, 18, 18, 20, 26, 10, 14, 14, 12, 12, 14, 12, 12, 12, 28];

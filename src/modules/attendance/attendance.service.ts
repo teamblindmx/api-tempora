@@ -14,9 +14,11 @@ import {
   shiftOf,
   siteCoords,
   siteOrFail,
+  toCommissionDto,
   toDate,
   toRecordDto,
 } from './attendance.records.js';
+import { coversExit } from './rules/commission.js';
 import { EXIT_REVIEW_THRESHOLD_MIN } from './rules/exit.js';
 import { evaluateLateness } from './rules/lateness.js';
 import { checkLocation, type Coordinates } from './rules/location.js';
@@ -24,6 +26,7 @@ import { canSelfCheckOut, DAILY_CODE_DIGITS, evaluateCheckOut, locationReview } 
 import { overtimeMinutes } from './rules/overtime.js';
 import { localDate, scheduledEnd } from './rules/workday.js';
 import { NoticeService } from './notices.service.js';
+import { OvertimeWeekService } from './overtime-week.service.js';
 import { dayOf } from './work-calendar.js';
 
 const MIN = 60_000;
@@ -52,6 +55,7 @@ export class AttendanceService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly notices: NoticeService,
+    private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
   ) {}
@@ -218,7 +222,14 @@ export class AttendanceService {
         });
         // Regla 8: lo que queda por revisar se avisa al líder de la sede.
         if (reviewReasons.length > 0) await this.notices.syncRecord(tx, record, now, null);
-        return toRecordDto(record, today, shift);
+        const commission = await tx.commission.findFirst({
+          where: { companyId, userId, workDate: toDate(today), cancelledAt: null },
+        });
+        return toRecordDto(record, today, shift, undefined, {
+          commission,
+          timezone: site.timezone,
+          lateToleranceMin: site.lateToleranceMin,
+        });
       });
     } catch (e) {
       // Dos entradas simultáneas del mismo trabajador: la segunda choca con el índice único.
@@ -232,7 +243,8 @@ export class AttendanceService {
   }
 
   /** Salida (reglas 6 a 8). Cierra la jornada abierta del trabajador en esta sede. */
-  checkOut(location: Location, reason: string | null) {
+  checkOut(location: Location, workerReason: string | null) {
+    let reason = workerReason;
     const { siteId, userId } = this.context();
     const now = this.clock.now();
     return this.db.run(async (tx, companyId) => {
@@ -282,10 +294,17 @@ export class AttendanceService {
         !!authorization &&
         now > end &&
         overtimeMinutes(end, now, authorization).unauthorizedMinutes <= EXIT_REVIEW_THRESHOLD_MIN;
+      // Regla 11: si está en comisión por el resto del turno, salir antes no pide motivo (es el de la
+      // comisión) ni va a revisión por horario.
+      const commission = await tx.commission.findFirst({
+        where: { companyId, userId, workDate: open.workDate, cancelledAt: null },
+      });
+      const onCommission = !!end && !!commission && now < end && coversExit(commission, now, end);
+      if (onCommission && !reason) reason = `En comisión: ${commission.reason}`.slice(0, 500);
       const result = evaluateCheckOut({
         now,
         scheduledEnd: end,
-        overtimeAuthorized,
+        overtimeAuthorized: overtimeAuthorized || onCommission,
         location: check,
         reason,
       });
@@ -331,7 +350,15 @@ export class AttendanceService {
         ...(reason ? { reason } : {}),
       });
       if (result.reviewReasons.length > 0) await this.notices.syncRecord(tx, { ...open, ...data }, now, null);
-      return toRecordDto({ ...open, ...data }, today, shift, { timezone: site.timezone, now, authorization });
+      // Tope de horas extra dobles de la semana (ADR 0018).
+      await this.overtimeWeek.afterExit(tx, companyId, open, now);
+      return toRecordDto(
+        { ...open, ...data },
+        today,
+        shift,
+        { timezone: site.timezone, now, authorization },
+        { commission, timezone: site.timezone, lateToleranceMin: site.lateToleranceMin },
+      );
     });
   }
 
@@ -359,20 +386,37 @@ export class AttendanceService {
           workDate: { in: [toDate(today), ...open.slice(0, 1).map((r) => r.workDate)] },
         },
       });
+      const commissions = await tx.commission.findMany({
+        where: {
+          companyId,
+          userId,
+          cancelledAt: null,
+          workDate: { in: [toDate(today), ...open.map((r) => r.workDate)] },
+        },
+      });
       const ot = (workDate: Date) => ({
         timezone: site.timezone,
         now,
         authorization: auths.find((a) => a.workDate.getTime() === workDate.getTime()) ?? null,
       });
-      const earlier = open.map((r) => toRecordDto(r, today, shift, ot(r.workDate)));
+      const cx = (workDate: Date) => ({
+        commission: commissions.find((c) => c.workDate.getTime() === workDate.getTime()) ?? null,
+        timezone: site.timezone,
+        lateToleranceMin: site.lateToleranceMin,
+      });
+      const earlier = open.map((r) => toRecordDto(r, today, shift, ot(r.workDate), cx(r.workDate)));
       return {
         today,
         day,
         // Turno de noche: si hoy no ha entrado, se muestra la jornada de ayer que sigue abierta.
         record: record
-          ? toRecordDto(record, today, shift, ot(record.workDate))
+          ? toRecordDto(record, today, shift, ot(record.workDate), cx(record.workDate))
           : (earlier.find((r) => r.status === 'open') ?? null),
         pendingExits: earlier.filter((r) => r.status === 'pending-exit'),
+        /** Comisión de hoy, aunque aún no haya entrado (regla 11). */
+        commission: commissions.find((c) => fromDate(c.workDate) === today)
+          ? toCommissionDto(commissions.find((c) => fromDate(c.workDate) === today)!)
+          : null,
       };
     });
   }

@@ -15,6 +15,8 @@ import {
   type RecordRow,
   shiftOf,
   siteOrFail,
+  commissionsByDay,
+  toCommissionDto,
   toDate,
   toRecordDto,
 } from './attendance.records.js';
@@ -28,8 +30,15 @@ import { evaluateLateness } from './rules/lateness.js';
 import { calendarStatus, type DayStatus, minutesAfterStart, monthDays, summarize } from './rules/panel.js';
 import { addDays, localDate, scheduledEnd, type Shift } from './rules/workday.js';
 import { dayOf, daysOf } from './work-calendar.js';
+import { OvertimeWeekService } from './overtime-week.service.js';
 
-const STATUS_ORDER: Record<DayStatus, number> = { missing: 0, 'pending-exit': 1, open: 2, closed: 3 };
+const STATUS_ORDER: Record<DayStatus, number> = {
+  missing: 0,
+  'pending-exit': 1,
+  open: 2,
+  commission: 3,
+  closed: 4,
+};
 
 const MANUAL_TIME_MESSAGES = {
   future: 'La hora no puede ser en el futuro',
@@ -51,6 +60,7 @@ export class LeaderService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly people: PeopleDirectory,
+    private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
   ) {}
@@ -67,7 +77,11 @@ export class LeaderService {
     const { siteId } = this.context();
     const now = this.clock.now();
     const roster = await this.people.siteRoster(siteId, now);
-    const { site, day, today, records, unclosed, info, auths } = await this.loadDay(siteId, date, now);
+    const { site, day, today, records, unclosed, info, auths, commissions } = await this.loadDay(
+      siteId,
+      date,
+      now,
+    );
     const shift = shiftOf(site);
     const ot = (r: RecordRow) => ({
       timezone: site.timezone,
@@ -80,18 +94,25 @@ export class LeaderService {
     );
     const personOf = (userId: string) =>
       roster.find((p) => p.userId === userId) ?? others.get(userId) ?? unknownPerson(userId);
+    const cx = (userId: string, workDate: Date | string) => ({
+      commission: commissions.get(dayKey(userId, workDate)) ?? null,
+      timezone: site.timezone,
+      lateToleranceMin: site.lateToleranceMin,
+    });
     const entry = (person: Person, r: RecordRow | undefined) => {
-      const record = r ? toRecordDto(r, today, shift, ot(r)) : null;
+      const record = r ? toRecordDto(r, today, shift, ot(r), cx(r.userId, r.workDate)) : null;
+      const commission = r ? null : (commissions.get(dayKey(person.userId, day)) ?? null);
       return {
         person,
         onRoster: onRoster.has(person.userId),
-        status: record?.status ?? ('missing' as DayStatus),
+        status: record?.status ?? ((commission ? 'commission' : 'missing') as DayStatus),
         minutesAfterStart: r
           ? minutesAfterStart(r.checkInAt, fromDate(r.workDate), shift, site.timezone)
           : null,
-        late: r?.checkInLate ?? false,
+        late: record?.late ?? false,
         manual: r ? isManual(r) : false,
         record,
+        commission: record?.commission ?? (commission ? toCommissionDto(commission) : null),
       };
     };
 
@@ -152,11 +173,12 @@ export class LeaderService {
           : Promise.resolve([] as RecordRow[]),
       ]);
       const from = unclosed.length ? fromDate(unclosed.at(-1)!.workDate) : day;
-      const [info, auths] = await Promise.all([
+      const [info, auths, commissions] = await Promise.all([
         dayOf(tx, companyId, site, day),
         overtimeByDay(tx, companyId, { siteId }, from, day),
+        commissionsByDay(tx, companyId, { siteId }, from, day),
       ]);
-      return { site, day, today, records, unclosed, info, auths };
+      return { site, day, today, records, unclosed, info, auths, commissions };
     });
   }
 
@@ -347,6 +369,7 @@ export class LeaderService {
         },
         reason: comment,
       });
+      await this.overtimeWeek.afterExit(tx, companyId, open, now);
       const authorization = await tx.overtimeAuthorization.findFirst({
         where: { companyId, userId, workDate: open.workDate },
       });
@@ -370,7 +393,7 @@ export class LeaderService {
       const days = monthDays(month ?? today.slice(0, 7));
       const first = days[0]!;
       const last = days.at(-1)!;
-      const [records, infos, auths, justifications] = await Promise.all([
+      const [records, infos, auths, justifications, commissions] = await Promise.all([
         tx.attendanceRecord.findMany({
           where: { companyId, siteId, userId: who, workDate: { gte: toDate(first), lte: toDate(last) } },
         }),
@@ -380,26 +403,40 @@ export class LeaderService {
           where: { companyId, siteId, userId: who, workDate: { gte: toDate(first), lte: toDate(last) } },
           orderBy: { submittedAt: 'asc' },
         }),
+        commissionsByDay(tx, companyId, { userId: who }, first, last),
       ]);
+      const commissionOf = (date: string) => commissions.get(dayKey(who, date)) ?? null;
       const authOf = (date: string): OvertimeRow | null => auths.get(dayKey(who, date)) ?? null;
       const byDate = new Map(
         records.map((r) => {
           const date = fromDate(r.workDate);
           return [
             date,
-            toRecordDto(r, today, shift, { timezone: site.timezone, now, authorization: authOf(date) }),
+            toRecordDto(
+              r,
+              today,
+              shift,
+              { timezone: site.timezone, now, authorization: authOf(date) },
+              {
+                commission: commissionOf(date),
+                timezone: site.timezone,
+                lateToleranceMin: site.lateToleranceMin,
+              },
+            ),
           ];
         }),
       );
       const list = days.map((date) => {
         const record = byDate.get(date) ?? null;
         const info = infos.get(date)!;
-        const base = calendarStatus(date, today, record?.status ?? null);
+        const commission = commissionOf(date);
+        const base = calendarStatus(date, today, record?.status ?? null, !!commission);
         return {
           date,
           status: base === 'no-record' && !info.workday ? ('day-off' as const) : base,
           ...info,
           record,
+          commission: commission ? toCommissionDto(commission) : null,
           justifications: justifications
             .filter((j) => fromDate(j.workDate) === date)
             .map((j) => ({
@@ -420,6 +457,7 @@ export class LeaderService {
         days: list,
         totals: {
           daysWorked: recs.length,
+          commissionDays: list.filter((d) => d.status === 'commission').length,
           workedMinutes: recs.reduce((s, r) => s + (r.workedMinutes ?? 0), 0),
           pendingExits: recs.filter((r) => r.status === 'pending-exit').length,
           needsReview: recs.filter((r) => r.needsReview).length,

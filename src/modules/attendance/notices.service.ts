@@ -5,7 +5,7 @@ import type { TransactionClient } from '../../database/prisma-client.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
-import { fail, fromDate, type RecordRow } from './attendance.records.js';
+import { fail, fromDate, type RecordRow, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS, type NoticeSchema } from './attendance.schemas.js';
 import { type Person, PeopleDirectory } from './people.js';
 import { pendingReview } from './rules/review.js';
@@ -22,7 +22,8 @@ const MAX_ITEMS = 200;
 
 const unknownPerson = (userId: string): Person => ({ userId, name: '', phoneNumber: null, email: null });
 
-const asKind = (k: string): Notice['kind'] => (k === 'justification' ? 'justification' : 'attendance-review');
+const asKind = (k: string): Notice['kind'] =>
+  k === 'justification' || k === 'overtime-limit' ? k : 'attendance-review';
 
 const toDto = (n: NoticeRow, person: Person): Notice => ({
   id: n.id,
@@ -124,6 +125,48 @@ export class NoticeService {
     await tx.notice.updateMany({
       where: { companyId, justificationId, readAt: null },
       data: { readAt: now, readBy: actorId },
+    });
+  }
+
+  /**
+   * Aviso de tope de horas extra dobles (ADR 0018): uno por persona y semana de nómina, que sube de
+   * "near" a "reached". Si ya se avisó ese nivel (o uno mayor), aunque esté atendido, no se repite.
+   */
+  async overtimeLimit(
+    tx: TransactionClient,
+    r: { companyId: string; siteId: string; userId: string; recordId: string },
+    weekStart: string,
+    level: 'near' | 'reached',
+    now: Date,
+  ) {
+    const existing = await tx.notice.findMany({
+      where: {
+        companyId: r.companyId,
+        userId: r.userId,
+        kind: 'overtime-limit',
+        workDate: toDate(weekStart),
+      },
+    });
+    if (existing.some((n) => n.detail[0] === level || n.detail[0] === 'reached')) return;
+    const open = existing.find((n) => !n.readAt);
+    if (open) {
+      await tx.notice.update({
+        where: { id: open.id },
+        data: { detail: [level], attendanceRecordId: r.recordId, siteId: r.siteId },
+      });
+      return;
+    }
+    await tx.notice.create({
+      data: {
+        companyId: r.companyId,
+        siteId: r.siteId,
+        kind: 'overtime-limit',
+        userId: r.userId,
+        workDate: toDate(weekStart),
+        attendanceRecordId: r.recordId,
+        detail: [level],
+        createdAt: now,
+      },
     });
   }
 

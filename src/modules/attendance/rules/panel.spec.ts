@@ -28,7 +28,7 @@ describe('minutesAfterStart', () => {
   });
 });
 
-const row = (status: 'missing' | 'open' | 'closed' | 'pending-exit', extra = {}) => ({
+const row = (status: 'missing' | 'commission' | 'open' | 'closed' | 'pending-exit', extra = {}) => ({
   status,
   needsReview: false,
   manual: false,
@@ -45,11 +45,14 @@ describe('summarize', () => {
         row('closed', { manual: true }),
         // Marcó en la sede pero ya no está asignada: cuenta como llegada, no como esperada.
         row('closed', { onRoster: false }),
+        // En comisión sin marcar (regla 11): esperada, pero ni llegada ni faltante.
+        row('commission'),
       ]),
     ).toEqual({
-      expected: 3,
+      expected: 4,
       arrived: 3,
       missing: 1,
+      commission: 1,
       open: 1,
       closed: 2,
       pendingExit: 0,
@@ -70,6 +73,11 @@ describe('calendario', () => {
     expect(calendarStatus('2026-12-01', '2026-12-10', null)).toBe('no-record');
     expect(calendarStatus('2026-12-11', '2026-12-10', null)).toBe('future');
     expect(calendarStatus('2026-12-01', '2026-12-10', 'closed')).toBe('closed');
+  });
+  it('un día en comisión sin jornada es "commission" (regla 11), también si aún no llega', () => {
+    expect(calendarStatus('2026-12-01', '2026-12-10', null, true)).toBe('commission');
+    expect(calendarStatus('2026-12-11', '2026-12-10', null, true)).toBe('commission');
+    expect(calendarStatus('2026-12-01', '2026-12-10', 'closed', true)).toBe('closed');
   });
 });
 

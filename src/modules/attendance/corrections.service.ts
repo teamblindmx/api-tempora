@@ -16,6 +16,7 @@ import {
 } from './attendance.records.js';
 import { ATTENDANCE_ERRORS } from './attendance.schemas.js';
 import { NoticeService } from './notices.service.js';
+import { OvertimeWeekService } from './overtime-week.service.js';
 import { type Person, PeopleDirectory } from './people.js';
 import { CORRECTION_MAX_DAYS_BACK, type CorrectionProblem, planCorrection } from './rules/correction.js';
 import { EXIT_REVIEW_THRESHOLD_MIN, exitKind, exitNeedsReview } from './rules/exit.js';
@@ -75,6 +76,7 @@ export class CorrectionService {
     private readonly audit: AuditService,
     private readonly notices: NoticeService,
     private readonly people: PeopleDirectory,
+    private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
   ) {}
@@ -212,6 +214,7 @@ export class CorrectionService {
         reason: input.comment,
       });
       await this.notices.syncRecord(tx, after, now, actorId);
+      if (after.checkOutAt) await this.overtimeWeek.afterExit(tx, companyId, after, now);
       return toRecordDto(after, today, shift, { timezone: site.timezone, now, authorization });
     });
   }

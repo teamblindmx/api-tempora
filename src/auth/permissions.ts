@@ -19,6 +19,10 @@ export const PERMISSIONS = {
   justificationWrite: 'justification:write',
   justificationResolve: 'justification:resolve',
   holidayManage: 'holiday:manage',
+  /** Ajustes de nómina de la compañía, como el inicio de la semana (ADR 0018). */
+  settingsManage: 'settings:manage',
+  /** Marcar a alguien "en comisión" (regla 11, ADR 0018). */
+  commissionAssign: 'commission:assign',
   reportExport: 'report:export',
   auditRead: 'audit:read',
 } as const;
@@ -42,6 +46,7 @@ export const TENANT_DATA_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.overtimeAuthorize,
   PERMISSIONS.justificationWrite,
   PERMISSIONS.justificationResolve,
+  PERMISSIONS.commissionAssign,
   PERMISSIONS.reportExport,
   PERMISSIONS.auditRead,
 ]);
@@ -59,6 +64,8 @@ const leader = [
   P.justificationWrite,
   // Aprueba o rechaza las justificaciones de su sede (regla 12, versión simple; ADR 0014).
   P.justificationResolve,
+  // Marca comisiones en su sede (regla 11); el encargado no (ADR 0018).
+  P.commissionAssign,
 ];
 
 /**
@@ -85,7 +92,7 @@ export const ROLES = {
   'business-admin': {
     name: 'Administrador de negocio',
     permissions: [
-      ...PERMISSION_CATALOG.filter((p) => p !== P.holidayManage),
+      ...PERMISSION_CATALOG.filter((p) => p !== P.holidayManage && p !== P.settingsManage),
       'axeda:assignment:manage',
       'axeda:invitation:manage',
     ],

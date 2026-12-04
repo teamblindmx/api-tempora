@@ -35,6 +35,9 @@ import { JustificationService } from './justification.service.js';
 import { LEADER_CONTROLLERS } from './leader.controllers.js';
 import { LeaderService } from './leader.service.js';
 import { OvertimeService } from './overtime.service.js';
+import { OvertimeWeekService } from './overtime-week.service.js';
+import { SettingsService } from './settings.service.js';
+import { CommissionService } from './commission.service.js';
 import { PeopleDirectory } from './people.js';
 import { NoticeService } from './notices.service.js';
 import { REVIEW_CONTROLLERS } from './review.controllers.js';
@@ -133,7 +136,7 @@ class AttendanceController {
  * Jornada: código diario, entrada con ubicación y salida (semana 2); panel del líder, marcado
  * manual, calendario y exportación a Excel (semana 3); retardos, entrada tardía, justificaciones,
  * horas extra, festivos y descansos (semanas 5 y 6); corrección de horas, revisión y avisos al líder
- * (semana 7). Las reglas viven en ./rules como funciones puras.
+ * (semana 7); dobles y triples, semana de nómina y comisiones (semana 9). Las reglas viven en ./rules como funciones puras.
  */
 @Module({
   imports: [
@@ -153,6 +156,9 @@ class AttendanceController {
     LeaderService,
     ExportService,
     OvertimeService,
+    OvertimeWeekService,
+    SettingsService,
+    CommissionService,
     JustificationService,
     HolidaysService,
     CorrectionService,

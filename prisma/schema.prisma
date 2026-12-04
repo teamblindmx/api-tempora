@@ -47,6 +47,7 @@ model Site {
   overtime       OvertimeAuthorization[]
   corrections    AttendanceCorrection[]
   notices        Notice[]
+  commissions    Commission[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -324,10 +325,11 @@ model Notice {
   id                 String    @id @default(uuid()) @db.Uuid
   companyId          String    @map("company_id")
   siteId             String    @map("site_id")
-  /// "attendance-review" o "justification".
+  /// "attendance-review", "justification" u "overtime-limit" (ADR 0018).
   kind               String
   /// El trabajador del que trata el aviso.
   userId             String    @map("user_id")
+  /// Día de la jornada; en "overtime-limit", el primer día de la semana de nómina.
   workDate           DateTime  @map("work_date") @db.Date
   attendanceRecordId String?   @map("attendance_record_id") @db.Uuid
   justificationId    String?   @map("justification_id") @db.Uuid
@@ -344,5 +346,47 @@ model Notice {
 
   @@index([companyId, siteId, readAt])
   @@map("notice")
+  @@schema("app")
+}
+
+/// Ajustes de nómina de una compañía (ADR 0018). Sin fila, valen los de omisión. La compañía vive
+/// en Axeda: company_id es su id.
+model CompanySettings {
+  companyId        String   @id @map("company_id")
+  /// Primer día de la semana de nómina, para topar las horas extra dobles (9 por semana):
+  /// 0 = domingo ... 6 = sábado. Por omisión, lunes.
+  payrollWeekStart Int      @default(1) @map("payroll_week_start")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy        String?  @map("updated_by")
+
+  @@map("company_settings")
+  @@schema("app")
+}
+
+/// Comisión (regla 11, ADR 0018): el líder marca a un trabajador "en comisión" con motivo y hora.
+/// Cuenta como jornada trabajada y no genera retardo ni falta. Se cancela, no se borra.
+model Commission {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id")
+  siteId       String    @map("site_id")
+  userId       String    @map("user_id")
+  workDate     DateTime  @map("work_date") @db.Date
+  /// Desde qué hora está en comisión.
+  startsAt     DateTime  @map("starts_at") @db.Timestamptz(3)
+  /// Hasta qué hora; null: hasta el cierre del turno.
+  endsAt       DateTime? @map("ends_at") @db.Timestamptz(3)
+  reason       String
+  assignedBy   String    @map("assigned_by")
+  assignedAt   DateTime  @map("assigned_at") @db.Timestamptz(3)
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy  String?   @map("cancelled_by")
+  cancelReason String?   @map("cancel_reason")
+
+  site Site @relation(fields: [siteId, companyId], references: [id, companyId])
+
+  @@unique([id, companyId])
+  @@index([companyId, siteId, workDate])
+  @@index([companyId, userId, workDate])
+  @@map("commission")
   @@schema("app")
 }

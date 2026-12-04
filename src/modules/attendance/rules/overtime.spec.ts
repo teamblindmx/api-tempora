@@ -1,27 +1,61 @@
 import { describe, expect, it } from 'vitest';
-import { authorizedEnd, overtimeMinutes, splitWeeklyOvertime } from './overtime.js';
+import {
+  authorizedEnd,
+  doubleLimit,
+  overtimeMinutes,
+  payrollWeekStart,
+  splitWeeklyOvertime,
+} from './overtime.js';
 
-describe('splitWeeklyOvertime', () => {
-  it('hasta 3 al día son dobles', () => {
-    expect(splitWeeklyOvertime([2, 3])).toEqual([
-      { double: 2, triple: 0 },
-      { double: 3, triple: 0 },
+const h = (hours: number) => hours * 60;
+
+describe('splitWeeklyOvertime (en minutos)', () => {
+  it('hasta 3 horas al día son dobles', () => {
+    expect(splitWeeklyOvertime([h(2), h(3)])).toEqual([
+      { double: h(2), triple: 0 },
+      { double: h(3), triple: 0 },
     ]);
   });
-  it('más de 3 en un día pasan a triples', () => {
-    expect(splitWeeklyOvertime([4.5])).toEqual([{ double: 3, triple: 1.5 }]);
+  it('más de 3 horas en un día pasan a triples', () => {
+    expect(splitWeeklyOvertime([270])).toEqual([{ double: h(3), triple: 90 }]);
   });
-  it('después de 9 dobles en la semana, todo es triple', () => {
-    expect(splitWeeklyOvertime([3, 3, 3, 2])).toEqual([
-      { double: 3, triple: 0 },
-      { double: 3, triple: 0 },
-      { double: 3, triple: 0 },
-      { double: 0, triple: 2 },
+  it('después de 9 horas dobles en la semana, todo es triple', () => {
+    expect(splitWeeklyOvertime([h(3), h(3), h(3), h(2)])).toEqual([
+      { double: h(3), triple: 0 },
+      { double: h(3), triple: 0 },
+      { double: h(3), triple: 0 },
+      { double: 0, triple: h(2) },
     ]);
-    expect(splitWeeklyOvertime([3, 3, 2, 3])[3]).toEqual({ double: 1, triple: 2 });
+    expect(splitWeeklyOvertime([h(3), h(3), h(2), h(3)])[3]).toEqual({ double: h(1), triple: h(2) });
   });
-  it('rechaza horas negativas', () => {
+  it('rechaza minutos negativos o con fracción', () => {
     expect(() => splitWeeklyOvertime([-1])).toThrow(RangeError);
+    expect(() => splitWeeklyOvertime([1.5])).toThrow(RangeError);
+  });
+});
+
+describe('payrollWeekStart', () => {
+  it('lunes por omisión: el jueves 3 de diciembre de 2026 es de la semana del lunes 30 de noviembre', () => {
+    expect(payrollWeekStart('2026-12-03', 1)).toBe('2026-11-30');
+    expect(payrollWeekStart('2026-11-30', 1)).toBe('2026-11-30');
+    expect(payrollWeekStart('2026-12-06', 1)).toBe('2026-11-30');
+  });
+  it('acepta otro inicio (jueves) y el domingo', () => {
+    expect(payrollWeekStart('2026-12-02', 4)).toBe('2026-11-26');
+    expect(payrollWeekStart('2026-12-03', 4)).toBe('2026-12-03');
+    expect(payrollWeekStart('2026-12-05', 0)).toBe('2026-11-29');
+  });
+  it('rechaza un día fuera de 0 a 6', () => {
+    expect(() => payrollWeekStart('2026-12-03', 7)).toThrow(RangeError);
+  });
+});
+
+describe('doubleLimit', () => {
+  it('ok, cerca del tope (quedan 60 minutos o menos) y tope alcanzado', () => {
+    expect(doubleLimit(h(7), 0)).toBe('ok');
+    expect(doubleLimit(h(8), 0)).toBe('near');
+    expect(doubleLimit(h(9), 0)).toBe('reached');
+    expect(doubleLimit(h(3), 30)).toBe('reached');
   });
 });
 
