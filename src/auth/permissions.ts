@@ -23,6 +23,10 @@ export const PERMISSIONS = {
   settingsManage: 'settings:manage',
   /** Marcar a alguien "en comisión" (regla 11, ADR 0018). */
   commissionAssign: 'commission:assign',
+  /** Recursos Humanos decide las justificaciones en disputa (regla 12, ADR 0019). */
+  justificationArbitrate: 'justification:arbitrate',
+  /** Designar o revocar al encargado de una sede (ADR 0019). */
+  actingLeaderDesignate: 'acting-leader:designate',
   reportExport: 'report:export',
   auditRead: 'audit:read',
 } as const;
@@ -47,6 +51,8 @@ export const TENANT_DATA_PERMISSIONS: ReadonlySet<Permission> = new Set([
   PERMISSIONS.justificationWrite,
   PERMISSIONS.justificationResolve,
   PERMISSIONS.commissionAssign,
+  PERMISSIONS.justificationArbitrate,
+  PERMISSIONS.actingLeaderDesignate,
   PERMISSIONS.reportExport,
   PERMISSIONS.auditRead,
 ]);
@@ -66,6 +72,8 @@ const leader = [
   P.justificationResolve,
   // Marca comisiones en su sede (regla 11); el encargado no (ADR 0018).
   P.commissionAssign,
+  // Designa al encargado de su sede, con las reglas de ADR 0019 (el encargado no designa a otro).
+  P.actingLeaderDesignate,
 ];
 
 /**
@@ -101,6 +109,11 @@ export const ROLES = {
     name: 'Líder',
     permissions: [...leader, 'axeda:assignment:manage', 'axeda:invitation:manage'],
   },
+  hr: {
+    name: 'Recursos Humanos',
+    description: 'Decide las justificaciones en disputa (regla 12, ADR 0019)',
+    permissions: [P.siteRead, P.employeeRead, P.attendanceRead, P.justificationArbitrate, P.reportExport],
+  },
   worker: { name: 'Trabajador', permissions: [P.attendanceMark, P.justificationWrite] },
   'acting-leader': {
     name: 'Encargado',
@@ -123,6 +136,7 @@ export const GRANT_POLICY: Record<RoleKey, GrantLevel> = {
   worker: 'site',
   'acting-leader': 'site',
   leader: 'business',
+  hr: 'business',
   'business-admin': 'business',
   'company-admin': 'company',
 };

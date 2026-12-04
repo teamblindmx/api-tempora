@@ -2,14 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { GRANT_POLICY, PERMISSIONS, ROLES } from './permissions.js';
 
 describe('roles', () => {
-  it('hay cinco roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
+  it('hay seis roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
     expect(Object.keys(ROLES).toSorted()).toEqual([
       'acting-leader',
       'business-admin',
       'company-admin',
+      'hr',
       'leader',
       'worker',
     ]);
+  });
+
+  it('Recursos Humanos decide disputas pero no resuelve, marca ni designa (ADR 0019)', () => {
+    const hr: readonly string[] = ROLES.hr.permissions;
+    expect(hr).toContain(PERMISSIONS.justificationArbitrate);
+    for (const p of [
+      PERMISSIONS.justificationResolve,
+      PERMISSIONS.attendanceMarkManual,
+      PERMISSIONS.actingLeaderDesignate,
+    ])
+      expect(hr).not.toContain(p);
+    const leader: readonly string[] = ROLES.leader.permissions;
+    expect(leader).not.toContain(PERMISSIONS.justificationArbitrate);
+    const acting: readonly string[] = ROLES['acting-leader'].permissions;
+    expect(acting).not.toContain(PERMISSIONS.actingLeaderDesignate);
   });
 
   it('el encargado solo tiene permisos que el líder ya tiene', () => {

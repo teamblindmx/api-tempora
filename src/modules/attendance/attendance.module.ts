@@ -38,6 +38,8 @@ import { OvertimeService } from './overtime.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { SettingsService } from './settings.service.js';
 import { CommissionService } from './commission.service.js';
+import { ActingLeaderService } from './acting-leader.service.js';
+import { SiteTransferService } from './site-transfer.service.js';
 import { PeopleDirectory } from './people.js';
 import { NoticeService } from './notices.service.js';
 import { REVIEW_CONTROLLERS } from './review.controllers.js';
@@ -159,6 +161,8 @@ class AttendanceController {
     OvertimeWeekService,
     SettingsService,
     CommissionService,
+    SiteTransferService,
+    ActingLeaderService,
     JustificationService,
     HolidaysService,
     CorrectionService,

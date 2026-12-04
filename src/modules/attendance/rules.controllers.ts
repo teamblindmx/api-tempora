@@ -18,6 +18,17 @@ import { RequirePermission } from '../../auth/require-permission.decorator.js';
 import { PrivacyAcceptedGuard } from '../privacy/privacy.module.js';
 import {
   ApproveJustificationDto,
+  ActingLeaderDto,
+  ActingLeaderListDto,
+  ArbitrateJustificationDto,
+  DesignateActingLeaderDto,
+  RevokeActingLeaderDto,
+  SiteTransferDto,
+  SiteTransferListDto,
+  TransferEmployeeDto,
+  DisputeJustificationDto,
+  DisputedListDto,
+  SubmitForWorkerDto,
   AuthorizeOvertimeDto,
   CreateHolidayDto,
   DayQueryDto,
@@ -46,6 +57,8 @@ import { OvertimeService } from './overtime.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { SettingsService } from './settings.service.js';
 import { CommissionService } from './commission.service.js';
+import { ActingLeaderService } from './acting-leader.service.js';
+import { SiteTransferService } from './site-transfer.service.js';
 
 /** Horas extra (regla 9): el líder autoriza antes o en vivo, y cierra la jornada abierta. */
 @ApiTags('horas extra')
@@ -97,7 +110,10 @@ class OvertimeController {
   }
 }
 
-/** Justificaciones (regla 12, versión simple): el trabajador escribe, el líder aprueba o rechaza. */
+/**
+ * Justificaciones (regla 12, ADR 0019): el trabajador escribe y el líder resuelve, o el líder escribe y
+ * el trabajador confirma. Si no están de acuerdo, el trabajador la lleva a Recursos Humanos.
+ */
 @ApiTags('justificaciones')
 @Controller('sites/:siteId/justifications')
 class JustificationController {
@@ -152,6 +168,72 @@ class JustificationController {
     @Body() body: RejectJustificationDto,
   ) {
     return this.justifications.resolve(id, 'rejected', body.comment);
+  }
+
+  /** El líder escribe la justificación de un trabajador de su sede; el trabajador la confirma o la disputa. */
+  @Post('for-worker')
+  @RequirePermission(PERMISSIONS.justificationResolve, { site: 'siteId' })
+  @ZodResponse({ status: 201, type: JustificationDto })
+  submitFor(@Param('siteId') _siteId: string, @Body() body: SubmitForWorkerDto) {
+    return this.justifications.submitFor(body);
+  }
+
+  /** El trabajador está de acuerdo con la justificación que escribió su líder: queda aprobada. */
+  @Post(':id/confirm')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.justificationWrite, { site: 'siteId' })
+  @UseGuards(PrivacyAcceptedGuard)
+  @ZodResponse({ type: JustificationDto })
+  confirm(@Param('siteId') _siteId: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.justifications.confirm(id);
+  }
+
+  /** El trabajador no está de acuerdo (un rechazo, o lo que escribió su líder): pasa a Recursos Humanos. */
+  @Post(':id/dispute')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.justificationWrite, { site: 'siteId' })
+  @UseGuards(PrivacyAcceptedGuard)
+  @ZodResponse({ type: JustificationDto })
+  dispute(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: DisputeJustificationDto,
+  ) {
+    return this.justifications.dispute(id, body.comment);
+  }
+
+  /** Recursos Humanos decide una disputa. Su decisión es final. */
+  @Post(':id/arbitrate')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.justificationArbitrate, { site: 'siteId' })
+  @ZodResponse({ type: JustificationDto })
+  arbitrate(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: ArbitrateJustificationDto,
+  ) {
+    return this.justifications.arbitrate(id, body.decision, body.comment);
+  }
+}
+
+/** Bandeja de Recursos Humanos: las disputas pendientes de la compañía o de un negocio. */
+@ApiTags('justificaciones')
+@Controller()
+class DisputesController {
+  constructor(private readonly justifications: JustificationService) {}
+
+  @Get('companies/:companyId/justifications/disputed')
+  @RequirePermission(PERMISSIONS.justificationArbitrate, { company: 'companyId' })
+  @ZodResponse({ type: DisputedListDto })
+  byCompany(@Param('companyId') _companyId: string) {
+    return this.justifications.disputed();
+  }
+
+  @Get('businesses/:businessId/justifications/disputed')
+  @RequirePermission(PERMISSIONS.justificationArbitrate, { business: 'businessId' })
+  @ZodResponse({ type: DisputedListDto })
+  byBusiness(@Param('businessId') _businessId: string) {
+    return this.justifications.disputed();
   }
 }
 
@@ -249,6 +331,67 @@ class CommissionController {
   }
 }
 
+/** Cambio de sede (regla 14, ADR 0019): mueve los roles de la persona y deja historial y aviso. */
+@ApiTags('empleados')
+@Controller('sites/:siteId')
+class SiteTransferController {
+  constructor(private readonly transfers: SiteTransferService) {}
+
+  /** Pasa a la persona de esta sede a `toSiteId`. Quien la mueve necesita el permiso en las dos sedes. */
+  @Post('employees/:userId/transfer')
+  @RequirePermission(PERMISSIONS.employeeManage, { site: 'siteId' })
+  @ZodResponse({ status: 201, type: SiteTransferDto })
+  transfer(
+    @Param('siteId') _siteId: string,
+    @Param('userId') userId: string,
+    @Body() body: TransferEmployeeDto,
+  ) {
+    return this.transfers.transfer(userId, body);
+  }
+
+  /** Quién llegó y quién se fue de esta sede. */
+  @Get('transfers')
+  @RequirePermission(PERMISSIONS.employeeRead, { site: 'siteId' })
+  @ZodResponse({ type: SiteTransferListDto })
+  history(@Param('siteId') _siteId: string) {
+    return this.transfers.history();
+  }
+}
+
+/** Encargado de la sede (ADR 0019): uno a la vez, de la misma sede, a lo más hasta el fin del día. */
+@ApiTags('encargado')
+@Controller('sites/:siteId/acting-leaders')
+class ActingLeaderController {
+  constructor(private readonly acting: ActingLeaderService) {}
+
+  @Post()
+  @RequirePermission(PERMISSIONS.actingLeaderDesignate, { site: 'siteId' })
+  @ZodResponse({ status: 201, type: ActingLeaderDto })
+  designate(@Param('siteId') _siteId: string, @Body() body: DesignateActingLeaderDto) {
+    return this.acting.designate(body);
+  }
+
+  @Post(':id/revoke')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.actingLeaderDesignate, { site: 'siteId' })
+  @ZodResponse({ type: ActingLeaderDto })
+  revoke(
+    @Param('siteId') _siteId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: RevokeActingLeaderDto,
+  ) {
+    return this.acting.revoke(id, body.reason);
+  }
+
+  /** El encargado vigente y los de los últimos 30 días. */
+  @Get()
+  @RequirePermission(PERMISSIONS.attendanceRead, { site: 'siteId' })
+  @ZodResponse({ type: ActingLeaderListDto })
+  list(@Param('siteId') _siteId: string) {
+    return this.acting.list();
+  }
+}
+
 /** Ajustes de nómina de la compañía (ADR 0018). */
 @ApiTags('ajustes')
 @Controller('companies/:companyId/settings')
@@ -275,7 +418,10 @@ class SettingsController {
 export const RULES_CONTROLLERS = [
   OvertimeController,
   JustificationController,
+  DisputesController,
   HolidaysController,
   SettingsController,
   CommissionController,
+  SiteTransferController,
+  ActingLeaderController,
 ];

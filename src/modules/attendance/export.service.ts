@@ -32,7 +32,12 @@ const STATUS_LABEL: Record<AttendanceRecord['status'], string> = {
 const SOURCE_LABEL = { self: 'Trabajador', manual: 'Líder (manual)' } as const;
 const DAY_LABEL = { ordinary: 'Ordinario', sunday: 'Domingo', rest: 'Descanso', holiday: 'Festivo' } as const;
 const JUSTIFICATION_LABEL = { late: 'Retardo', 'early-exit': 'Salida anticipada', absence: 'Falta' } as const;
-const JSTATUS_LABEL = { pending: 'pendiente', approved: 'aprobada', rejected: 'rechazada' } as const;
+const JSTATUS_LABEL = {
+  pending: 'pendiente',
+  approved: 'aprobada',
+  rejected: 'rechazada',
+  disputed: 'en disputa (RH)',
+} as const;
 const KIND_LABEL = { regular: 'Normal', early: 'Anticipada' } as const;
 
 /** Motivos de revisión en palabras, para quien arma la nómina. */

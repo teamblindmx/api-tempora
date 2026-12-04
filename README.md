@@ -54,7 +54,7 @@ src/
 prisma/              Esquema y migraciones (las de RLS se escriben a mano).
 docker/postgres/     Roles y base para desarrollo y CI.
 test/                Pruebas de aislamiento contra PostgreSQL.
-docs/adr/            Decisiones (0009 a 0018).
+docs/adr/            Decisiones (0009 a 0019).
 ```
 
 Compañías, negocios, sedes y usuarios viven en Axeda (esquema `auth`); el frontend los administra con
@@ -90,7 +90,7 @@ de negocio (las FK no pasan por RLS). La prueba de catálogo en `test/rls.e2e-sp
 El código decide siempre por permiso, nunca por el nombre de un rol (`src/auth/permissions.ts`).
 Cada ruta declara `@RequirePermission(permiso, { company: 'companyId' })` (o `{ site: 'siteId' }`,
 `{ business: ... }`) o `@Public()`; lo demás se niega. Una asignación de compañía vale en sus negocios y
-sedes; una de sede, solo en esa sede. Roles: administrador de compañía, administrador de negocio, líder, trabajador y encargado. El
+sedes; una de sede, solo en esa sede. Roles: administrador de compañía, administrador de negocio, líder, Recursos Humanos, trabajador y encargado. El
 dueño de la plataforma es el administrador global de Axeda y **no** recibe permisos de datos de clientes
 (asistencia, empleados, auditoría): esos solo cuentan si se conceden en la compañía o el negocio.
 
@@ -101,7 +101,8 @@ Eso permitiría a un líder nombrar a otro líder. Tempora lo cierra con un hook
 `/axeda/assignment/create`, `/axeda/assignment/revoke` y `/axeda/invitation/create` antes de que lleguen
 a Axeda (`GRANT_POLICY` en `src/auth/permissions.ts`): un líder (autoridad de sede) solo otorga o quita
 trabajador y encargado; un administrador de negocio, hasta líder y administrador de negocio; uno de
-compañía, cualquiera. Responde 403 con `code: TEMPORA_GRANT_FORBIDDEN`.
+compañía, cualquiera. Responde 403 con `code: TEMPORA_GRANT_FORBIDDEN`. El encargado no se otorga por
+esas rutas (403 `TEMPORA_ACTING_LEADER_ROUTE`): se designa en `/sites/:siteId/acting-leaders` (ADR 0019).
 
 ### Teléfono e invitaciones
 
@@ -281,6 +282,34 @@ teléfono (`@phone.invalid`) no se manda nada.
   hoja "Comisiones".
 - Prueba manual en Windows: `scripts/prueba-nomina.ps1`.
 
+### Jornada: disputas con RH, cambio de sede y encargado (ADR 0019)
+
+| Ruta                                                  | Permiso                   | Qué hace                                                                  |
+| ----------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------- |
+| `POST /sites/:siteId/justifications/for-worker`       | `justification:resolve`   | El líder justifica por un trabajador `{ userId, workDate, kind, reason }` |
+| `POST /sites/:siteId/justifications/:id/confirm`      | `justification:write`     | El trabajador confirma la que escribió su líder (queda aprobada)          |
+| `POST /sites/:siteId/justifications/:id/dispute`      | `justification:write`     | El trabajador la lleva a RH `{ comment }` (un rechazo, o la del líder)    |
+| `POST /sites/:siteId/justifications/:id/arbitrate`    | `justification:arbitrate` | RH decide `{ decision, comment }`; es final                               |
+| `GET /companies/:companyId/justifications/disputed`   | `justification:arbitrate` | Bandeja de RH de la compañía                                              |
+| `GET /businesses/:businessId/justifications/disputed` | `justification:arbitrate` | Bandeja de RH del negocio                                                 |
+| `POST /sites/:siteId/employees/:userId/transfer`      | `employee:manage`         | Cambia de sede `{ toSiteId, reason }` (permiso en las dos sedes)          |
+| `GET /sites/:siteId/transfers`                        | `employee:read`           | Quién llegó y quién se fue de la sede                                     |
+| `POST /sites/:siteId/acting-leaders`                  | `acting-leader:designate` | Designa encargado `{ userId, until?, reason }`                            |
+| `POST /sites/:siteId/acting-leaders/:id/revoke`       | `acting-leader:designate` | Lo revoca antes de que venza `{ reason }`                                 |
+| `GET /sites/:siteId/acting-leaders`                   | `attendance:read`         | El vigente y los de los últimos 30 días                                   |
+
+- **Disputa** (regla 12): el trabajador disputa un rechazo, o lo que escribió su líder, hasta 7 días
+  después. Queda `disputed`, los líderes reciben el aviso `justification-dispute` y decide RH (rol
+  `hr` o un administrador que no sea parte). Errores: `TEMPORA_JUSTIFICATION_WRONG_PARTY`,
+  `TEMPORA_JUSTIFICATION_NOT_DISPUTABLE`, `TEMPORA_JUSTIFICATION_NOT_DISPUTED`.
+- **Cambio de sede** (regla 14): mueve sus roles en Axeda (el de encargado se quita), no con una
+  jornada abierta (`TEMPORA_TRANSFER_OPEN_JOURNEY`). Historial, auditoría y aviso `site-change` en las
+  dos sedes. Errores: `TEMPORA_TRANSFER_INVALID`, `TEMPORA_GRANT_FORBIDDEN`, `TEMPORA_NOT_SITE_EMPLOYEE`.
+- **Encargado**: de la misma sede, uno a la vez, a lo más hasta el fin del día (o del turno de noche);
+  vence solo. Aviso `acting-leader` al designar y al revocar. Errores: `TEMPORA_ACTING_LEADER_INVALID`,
+  `TEMPORA_ACTING_LEADER_EXISTS`, `TEMPORA_ACTING_LEADER_NOT_FOUND`, `TEMPORA_ACTING_LEADER_ENDED`.
+- Prueba manual en Windows: `scripts/prueba-disputas.ps1`.
+
 ### Producción y alta del piloto (ADR 0016)
 
 Guía completa en [`docs/runbooks/produccion.md`](docs/runbooks/produccion.md): roles de Postgres,
@@ -308,12 +337,9 @@ desde un origen que no está en la lista reciben 403.
 
 ## Pendiente
 
-- Jornada: cambio de sede del trabajador con historial y aviso al líder (regla 14), cuando se defina
-  cómo se asignan sedes en Axeda.
-- Disputa de justificaciones con RH, descansos por cuadrilla, notificaciones push (saldrán de los
-  avisos de ADR 0015) y exportación a PDF.
+- Descansos por cuadrilla, notificaciones push (saldrán de los avisos de ADR 0015) y exportación a PDF.
+- Auditoría "como encargado de" cuando alguien actúa con el rol prestado (ADR 0019).
 
 - WhatsApp con Meta como canal principal (Twilio queda de respaldo), cuando esté la cuenta aprobada.
 - Contadores de intentos en la base, para poder correr más de una instancia.
-- Reglas del encargado que Axeda deja a Tempora: duración máxima, misma sede, avisar al administrador.
 - Pantalla de aceptación de invitaciones en el frontend (`/invitacion?token=...`).

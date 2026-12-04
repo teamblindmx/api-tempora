@@ -31,6 +31,7 @@ const GRANT_ROUTES = {
   '/axeda/assignment/revoke': 'axeda:assignment:manage',
   '/axeda/invitation/create': 'axeda:invitation:manage',
 } as const;
+const ACTING_LEADER = 'acting-leader';
 const isGrantRoute = (path: string): path is keyof typeof GRANT_ROUTES => Object.hasOwn(GRANT_ROUTES, path);
 
 /**
@@ -99,6 +100,13 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
         if (!session) return; // Axeda responde 401.
         const grant = await describeGrant(pool, ctx.path, ctx.body);
         if (!grant) return; // Cuerpo inválido o asignación inexistente: Axeda responde.
+        // El encargado tiene reglas propias (misma sede, uno por sede, a lo más un día): solo por Tempora.
+        if (grant.roleKeys.includes(ACTING_LEADER)) {
+          throw new APIError('FORBIDDEN', {
+            code: 'TEMPORA_ACTING_LEADER_ROUTE',
+            message: 'El encargado se designa y se revoca en /sites/:siteId/acting-leaders.',
+          });
+        }
         const ax = instance();
         const target = await ax.resolveTarget(grant.scope);
         if (!target) return; // Axeda responde que no existe.

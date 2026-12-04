@@ -213,15 +213,16 @@ describe('Quién otorga qué (escalada lateral)', () => {
     expect(r.status).toBeGreaterThanOrEqual(403);
   });
 
-  it('el líder designa un encargado en su sede, pero no quita a otro líder', async () => {
-    await as(t, x.leaderA1)
+  it('el encargado no se otorga por las rutas de Axeda, y el líder no quita a otro líder', async () => {
+    const r = await as(t, x.leaderA1)
       .post('/api/auth/axeda/assignment/create', {
         userId: x.workerA1.userId,
         roleId: x.roleId('acting-leader'),
         scope: { type: 'site', id: x.siteA1.id },
         expiresAt: new Date(Date.now() + 8 * 3600_000).toISOString(),
       })
-      .expect(200);
+      .expect(403);
+    expect(r.body.code).toBe('TEMPORA_ACTING_LEADER_ROUTE');
     const other = await t.auth.axeda.assignments.assign(x.adminA.actor, {
       userId: x.workerA1.userId,
       roleId: x.roleId('leader'),
