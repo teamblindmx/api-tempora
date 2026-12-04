@@ -16,6 +16,8 @@ import { PrivacyModule } from './modules/privacy/privacy.module.js';
 import { PushModule } from './modules/push/push.module.js';
 import { PUSH_SENDER, type PushSender, pushFromConfig } from './modules/push/push.sender.js';
 import { SitesModule } from './modules/sites/sites.module.js';
+import { PlatformModule } from './platform/platform.module.js';
+import { PlatformStore } from './platform/platform-store.js';
 
 /**
  * Compañías y negocios viven en Axeda: el frontend los administra con sus endpoints
@@ -40,6 +42,7 @@ export class AppModule implements OnApplicationShutdown {
         PrivacyModule,
         PushModule,
         AttendanceModule,
+        PlatformModule,
       ],
       controllers: [HealthController],
       providers: [
@@ -47,12 +50,14 @@ export class AppModule implements OnApplicationShutdown {
         { provide: AUTH, useValue: auth },
         // Un solo reloj para toda la API (las pruebas lo fijan).
         Clock,
+        // Foto de derechos de GestorGlobal: la lee PermissionGuard en cada ruta de compañía (ADR 0022).
+        PlatformStore,
         // Notificaciones push (ADR 0021): Web Push en producción, consola en desarrollo.
         { provide: PUSH_SENDER, useValue: push ?? pushFromConfig(config) },
         { provide: APP_PIPE, useClass: ZodValidationPipe },
         { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
       ],
-      exports: [APP_CONFIG, AUTH, Clock, PUSH_SENDER],
+      exports: [APP_CONFIG, AUTH, Clock, PUSH_SENDER, PlatformStore],
     };
   }
 

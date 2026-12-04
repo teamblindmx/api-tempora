@@ -18,6 +18,13 @@ import type { Mailer, PhoneChannel, PhoneSender } from './messaging.js';
 import { phoneFromConfig } from './sms/from-config.js';
 import type { PushSender } from '../modules/push/push.sender.js';
 import { PERMISSION_CATALOG, ROLES } from './permissions.js';
+import { decideAccess, fitsLimit, LIMITS, limitOf } from '../platform/entitlements.js';
+import {
+  anyMarkingRole,
+  companyEntitlements,
+  countActiveSites,
+  countActiveWorkers,
+} from '../platform/usage.js';
 
 export type { Mailer, PhoneSender } from './messaging.js';
 
@@ -115,6 +122,7 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        await platformRules(pool, config, ctx.path, ctx.body);
         if (!isGrantRoute(ctx.path)) return;
         const permission = GRANT_ROUTES[ctx.path];
         const session = await getSessionFromCtx(ctx);
@@ -138,10 +146,106 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
             message: 'No puedes otorgar ni quitar ese rol en este lugar.',
           });
         }
+        if (target.type !== 'global') {
+          await planRulesForGrant(pool, ctx.path, ctx.body, grant, target.companyId);
+        }
       }),
     },
   };
   return { options, pool, axedaPlugin };
+}
+
+/** Un campo del cuerpo de una petición de Axeda (que Axeda valida después). */
+const field = (body: unknown, key: string): unknown =>
+  typeof body === 'object' && body !== null ? Reflect.get(body, key) : undefined;
+
+/** Error de la plataforma desde el gancho: mismo `code` que las rutas de Tempora. */
+function accessError(decision: { status: 402 | 403; code: string }): APIError {
+  return decision.status === 402
+    ? new APIError('PAYMENT_REQUIRED', {
+        code: decision.code,
+        message: 'La compañía está en solo lectura: revisa la suscripción.',
+      })
+    : new APIError('FORBIDDEN', {
+        code: decision.code,
+        message: 'El acceso de la compañía está bloqueado.',
+      });
+}
+
+const planLimitError = (limit: string) =>
+  new APIError('FORBIDDEN', {
+    code: 'TEMPORA_PLAN_LIMIT',
+    message: 'El plan de la compañía no admite más. Cambia de plan para agregar.',
+    details: { limit },
+  });
+
+/**
+ * Reglas de GestorGlobal (ADR 0022) sobre rutas de Axeda que no pasan por los guards de Nest:
+ * compañías nuevas solo por la plataforma, y crear negocios o sedes respeta el acceso y el límite de
+ * sedes de la foto. Una compañía sin foto (fuera de la plataforma) no tiene restricciones.
+ */
+async function platformRules(pool: pg.Pool, config: AppConfig, path: string, body: unknown) {
+  if (path === '/axeda/company/create' && config.GG_URL) {
+    throw new APIError('FORBIDDEN', {
+      code: 'TEMPORA_COMPANY_VIA_PLATFORM',
+      message: 'Las compañías se dan de alta desde GestorGlobal.',
+    });
+  }
+  if (path !== '/axeda/site/create' && path !== '/axeda/business/create') return;
+  const companyId = field(body, 'companyId');
+  if (typeof companyId !== 'string') return; // Axeda valida el cuerpo.
+  const e = await companyEntitlements(pool, companyId);
+  if (!e) return;
+  const decision = decideAccess(e.access, { method: 'POST', permission: 'site:manage' });
+  if (!decision.allowed) throw accessError(decision);
+  if (path === '/axeda/site/create') {
+    const limit = limitOf(e, LIMITS.activeSites);
+    if (limit !== null && !fitsLimit(limit, await countActiveSites(pool, companyId), 1)) {
+      throw planLimitError(LIMITS.activeSites);
+    }
+  }
+}
+
+/**
+ * Invitar, asignar o quitar roles en una compañía de la plataforma: bloqueada, nada; en solo lectura,
+ * solo quitar (baja el uso); y una persona más que marca asistencia debe caber en
+ * `trabajadores_activos`. Se revisa después de GRANT_POLICY.
+ */
+async function planRulesForGrant(
+  pool: pg.Pool,
+  path: keyof typeof GRANT_ROUTES,
+  body: unknown,
+  grant: { roleKeys: string[] },
+  companyId: string,
+) {
+  const e = await companyEntitlements(pool, companyId);
+  if (!e) return;
+  const revoking = path === '/axeda/assignment/revoke';
+  const decision = decideAccess(e.access, {
+    method: 'POST',
+    permission: 'employee:manage',
+    allowWhenReadOnly: revoking,
+  });
+  if (!decision.allowed) throw accessError(decision);
+  if (revoking) return;
+  const limit = limitOf(e, LIMITS.activeWorkers);
+  if (limit === null) return;
+  const { rows } = await pool.query<{ id: string }>(`SELECT id FROM "axedaRole" WHERE key = ANY($1)`, [
+    grant.roleKeys,
+  ]);
+  if (
+    !(await anyMarkingRole(
+      pool,
+      rows.map((r) => r.id),
+    ))
+  )
+    return;
+  const usage = await countActiveWorkers(pool, companyId, new Date());
+  const userId = field(body, 'userId');
+  // Asignar a quien ya marca en la compañía no suma a nadie.
+  const adding =
+    path === '/axeda/assignment/create' && typeof userId === 'string' && usage.userIds.has(userId) ? 0 : 1;
+  if (!fitsLimit(limit, usage.total, adding)) throw planLimitError(LIMITS.activeWorkers);
 }
 
 function toScope(type: string, id: string): AssignmentScope | null {

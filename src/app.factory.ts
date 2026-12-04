@@ -18,6 +18,8 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
     {
       // Better Auth lee el cuerpo crudo: se monta antes de cualquier parser.
       bodyParser: false,
+      // Cuerpo crudo para verificar la firma HMAC de GestorGlobal (ADR 0022).
+      rawBody: true,
       logger: config.NODE_ENV === 'test' ? ['error'] : ['log', 'warn', 'error'],
     },
   );
@@ -41,7 +43,8 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
         .build(),
     ),
   );
-  SwaggerModule.setup('docs', app, openapi);
+  // La documentación no se publica en producción: mostraría todas las rutas a cualquiera.
+  if (config.NODE_ENV !== 'production') SwaggerModule.setup('docs', app, openapi);
   await app.init();
   return { app, auth, openapi };
 }

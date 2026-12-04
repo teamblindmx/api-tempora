@@ -14,7 +14,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas  = ["app"]
+  schemas  = ["app", "platform"]
 }
 
 /// Datos de Tempora de una sede de Axeda: ubicación y radio para validar el marcado (ADR 0007).
@@ -536,4 +536,51 @@ model PushSubscription {
   @@index([companyId, userId])
   @@map("push_subscription")
   @@schema("app")
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Esquema platform: integración con GestorGlobal (ADR 0022). No es de una compañía sino de la
+// plataforma: se lee por tenantId (eventos) y para todas las compañías (métricas, reconciliación), así
+// que no lleva RLS. Solo guarda la foto de derechos que manda la plataforma, nunca datos de nómina.
+
+/// Una compañía de Axeda dada de alta por GestorGlobal, con la última foto de derechos (la de mayor
+/// versión). Una compañía sin fila aquí (el piloto) tiene acceso completo.
+model PlatformInstance {
+  /// `ten_` + ULID: lo genera la plataforma.
+  tenantId       String    @id @map("tenant_id")
+  /// Compañía de Axeda (texto, sin FK entre esquemas).
+  companyId      String    @unique @map("company_id")
+  /// Versión de la foto: solo sube. Una foto con versión menor o igual se descarta.
+  version        Int
+  /// completo, solo_lectura o bloqueado: lo único que decide el acceso.
+  access         String
+  /// prueba, activa, pago_pendiente, impaga, pausada, cancelada o suspendida (informativo).
+  status         String
+  reason         String?
+  planCode       String    @map("plan_code")
+  planName       String    @map("plan_name")
+  /// clave -> entero o null (sin límite). Claves del manifiesto (trabajadores_activos, sedes_activas).
+  limits         Json
+  features       Json
+  trialEndsAt    DateTime? @map("trial_ends_at") @db.Timestamptz(3)
+  periodEndsAt   DateTime? @map("period_ends_at") @db.Timestamptz(3)
+  cancelAtPeriodEnd Boolean @default(false) @map("cancel_at_period_end")
+  issuedAt       DateTime  @map("issued_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("instance")
+  @@schema("platform")
+}
+
+/// Eventos de la plataforma ya procesados (idempotencia: la plataforma reintenta hasta recibir 200).
+model PlatformReceivedEvent {
+  id         String   @id
+  type       String
+  tenantId   String?  @map("tenant_id")
+  result     String
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@map("received_event")
+  @@schema("platform")
 }
