@@ -45,6 +45,7 @@ src/
   auth/              Better Auth + Axeda, catálogo de permisos y roles, PermissionGuard.
   database/          Prisma 7 y TenantDb (transacción con la compañía de la petición para RLS).
   tenancy/           Contexto por petición (nestjs-cls): quién y en qué compañía.
+  platform/          GestorGlobal (ADR 0022): contrato firmado, foto de derechos, "Mi suscripción".
   modules/
     sites/           Datos de Tempora de cada sede de Axeda: ubicación y radio.
     employees/       Perfiles de recursos humanos.
@@ -368,6 +369,23 @@ teléfono (`@phone.invalid`) no se manda nada.
 - Solo se aceptan suscripciones de los servicios de push de Google, Mozilla, Apple y Microsoft (422
   `TEMPORA_PUSH_ENDPOINT_NOT_ALLOWED`).
 - Prueba manual en Windows: `scripts/prueba-push.ps1`.
+
+### GestorGlobal: planes, cobro y soporte (ADR 0022)
+
+| Ruta                                               | Permiso               | Qué hace                                                                 |
+| -------------------------------------------------- | --------------------- | ------------------------------------------------------------------------ |
+| `GET /companies/:companyId/subscription`           | `subscription:read`   | Plan, estado, acceso, límites y uso (se ve aunque esté bloqueada)        |
+| `POST /companies/:companyId/subscription/checkout` | `subscription:manage` | `{ kind: 'payment', plan }` o `{ kind: 'portal' }` → `{ url }` de Stripe |
+| `/internal/gg/v1/...`                              | firma HMAC            | Las rutas del contrato que llama GestorGlobal                            |
+
+- La compañía es la instancia de la plataforma; quien la contrató tiene el rol `owner` (Propietario),
+  que solo cambia la plataforma. Sin `GG_URL` la integración está apagada.
+- Solo lectura (pago vencido): escrituras 402 `TEMPORA_READ_ONLY`, pero se sigue marcando y
+  generando el código. Bloqueada: 403 `TEMPORA_ACCESS_BLOCKED` en todo. Sin foto (el piloto): como antes.
+- Límites del plan en las rutas de Axeda: `trabajadores_activos` y `sedes_activas` (403
+  `TEMPORA_PLAN_LIMIT`). Con la plataforma configurada, las compañías nuevas solo entran por ella.
+- Variables: `GG_URL` (la URL `*.up.railway.app` de GestorGlobal), `GG_PRODUCTO`, `GG_SECRETO_ENTRANTE`,
+  `GG_SECRETO_ENTRANTE_ANTERIOR` y `GG_SECRETO_SALIENTE` (`keyId:secreto`, del panel).
 
 ### Producción y alta del piloto (ADR 0016)
 

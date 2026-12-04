@@ -188,6 +188,25 @@ describe('loadConfig', () => {
     });
   });
 
+  describe('GestorGlobal (ADR 0022)', () => {
+    const secrets = {
+      GG_SECRETO_ENTRANTE: 'k1:ggsk_' + 'a'.repeat(43),
+      GG_SECRETO_SALIENTE: 'k1:ggsk_' + 'b'.repeat(43),
+    };
+
+    it('con GG_URL exige los dos secretos', () => {
+      expect(() => loadConfig({ ...valid, GG_URL: 'http://localhost:3100' })).toThrow(/GG_SECRETO_ENTRANTE/);
+      expect(loadConfig({ ...valid, ...secrets, GG_URL: 'http://localhost:3100' }).GG_URL).toBe(
+        'http://localhost:3100',
+      );
+    });
+
+    it('secretos sin GG_URL no arrancan (la firma daría 401 Llave desconocida)', () => {
+      expect(() => loadConfig({ ...valid, ...secrets })).toThrow(/GG_URL/);
+      expect(() => loadConfig({ ...valid, GG_URL: '', ...secrets })).toThrow(/GG_URL/);
+    });
+  });
+
   it('la URL del frontend sale de APP_URL o del primer origen de confianza', () => {
     expect(appUrl(loadConfig(valid))).toBe('http://localhost:5173');
     expect(appUrl(loadConfig({ ...valid, APP_URL: 'https://app.tempora.mx' }))).toBe(

@@ -2,6 +2,7 @@ import {
   type CanActivate,
   type ExecutionContext,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -15,7 +16,15 @@ import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import type { RequestContext } from '../tenancy/request-context.js';
 import { AUTH, type AuthService } from './auth.js';
 import { isCrossSiteWrite, toHeaders } from './http.js';
-import { PERMISSION_KEY, type PermissionRequirement, PUBLIC_KEY } from './require-permission.decorator.js';
+import {
+  PERMISSION_KEY,
+  PLATFORM_ACCESS_KEY,
+  type PermissionRequirement,
+  type PlatformAccessOptions,
+  PUBLIC_KEY,
+} from './require-permission.decorator.js';
+import { decideAccess } from '../platform/entitlements.js';
+import { PlatformStore } from '../platform/platform-store.js';
 import { TENANT_DATA_PERMISSIONS } from './permissions.js';
 
 /**
@@ -28,6 +37,9 @@ import { TENANT_DATA_PERMISSIONS } from './permissions.js';
  *    vienen de un alcance global (el dueño de la plataforma no ve nómina).
  *    Alcances: compañía, negocio o sede; una asignación de compañía vale en sus negocios y sedes.
  * 5. Guarda quién y en qué compañía en el contexto de la petición; de ahí sale la compañía de RLS.
+ * 6. Acceso de la compañía según la foto de GestorGlobal (ADR 0022): bloqueada, 403
+ *    TEMPORA_ACCESS_BLOCKED; en solo lectura, 402 TEMPORA_READ_ONLY en escrituras, salvo el marcado.
+ *    Una compañía fuera de la plataforma (sin foto) no cambia.
  */
 /** ¿Viene la concesión de la compañía, el negocio o la sede de `target` (no de global)? */
 export function grantsFromTenant(s: AssignmentScope, target: TargetScope): boolean {
@@ -46,6 +58,7 @@ export class PermissionGuard implements CanActivate {
     private readonly cls: ClsService<RequestContext>,
     @Inject(AUTH) private readonly auth: AuthService,
     @Inject(APP_CONFIG) config: AppConfig,
+    private readonly platform: PlatformStore,
   ) {
     this.trusted = new Set([...config.TRUSTED_ORIGINS, config.BETTER_AUTH_URL].map((o) => new URL(o).origin));
   }
@@ -83,6 +96,30 @@ export class PermissionGuard implements CanActivate {
       this.cls.set('businessId', target.businessId);
     }
     if (target.type === 'site') this.cls.set('siteId', target.siteId);
+
+    if (target.type !== 'global') {
+      const entitlements = await this.platform.byCompany(target.companyId);
+      const options =
+        this.reflector.getAllAndOverride<PlatformAccessOptions>(PLATFORM_ACCESS_KEY, targets) ?? {};
+      const decision = decideAccess(entitlements?.access ?? null, {
+        method: http.method,
+        permission: req.permission,
+        ...options,
+      });
+      if (!decision.allowed) {
+        throw new HttpException(
+          {
+            statusCode: decision.status,
+            code: decision.code,
+            message:
+              decision.status === 402
+                ? 'La compañía está en solo lectura: revisa la suscripción.'
+                : 'El acceso de la compañía está bloqueado.',
+          },
+          decision.status,
+        );
+      }
+    }
     return true;
   }
 

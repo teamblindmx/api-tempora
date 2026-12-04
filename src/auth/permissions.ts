@@ -30,6 +30,10 @@ export const PERMISSIONS = {
   /** Crear cuadrillas, sus días de descanso y quién está en cada una (regla 16, ADR 0020). */
   crewManage: 'crew:manage',
   reportExport: 'report:export',
+  /** Ver el plan y el estado de la suscripción de la compañía (ADR 0022). */
+  subscriptionRead: 'subscription:read',
+  /** Pagar o cambiar el plan: solo el propietario (ADR 0022). */
+  subscriptionManage: 'subscription:manage',
   auditRead: 'audit:read',
 } as const;
 
@@ -61,6 +65,19 @@ export const TENANT_DATA_PERMISSIONS: ReadonlySet<Permission> = new Set([
 ]);
 
 const P = PERMISSIONS;
+/** Todo menos pagar o cambiar el plan, que es del propietario. */
+const ADMIN_CATALOG = PERMISSION_CATALOG.filter((p) => p !== PERMISSIONS.subscriptionManage);
+const companyAdmin = [
+  ...ADMIN_CATALOG,
+  'axeda:company:manage',
+  'axeda:business:manage',
+  // Crear y administrar sus sedes sin pedírselo al dueño de la plataforma (alta por autoservicio,
+  // ADR 0022). El tope lo pone el límite sedes_activas del plan.
+  'axeda:site:manage',
+  'axeda:assignment:manage',
+  'axeda:invitation:manage',
+  'axeda:audit:read',
+];
 const leader = [
   P.attendanceMark,
   P.siteRead,
@@ -91,21 +108,26 @@ const leader = [
  * GRANT_POLICY (src/auth/grant-policy.ts) antes de que la petición llegue a Axeda.
  */
 export const ROLES = {
+  /**
+   * Quien contrató el plan en GestorGlobal (ADR 0022): lo de un administrador de compañía más pagar
+   * la suscripción. Solo lo otorga o lo quita el nivel global (la plataforma, al dar de alta o al
+   * transferir la propiedad), así que ningún administrador de la compañía lo saca de su cuenta.
+   */
+  owner: {
+    name: 'Propietario',
+    description: 'Contrató el plan; solo la plataforma lo cambia (ADR 0022)',
+    permissions: [...companyAdmin, P.subscriptionManage],
+  },
   'company-admin': {
     name: 'Administrador de compañía',
-    permissions: [
-      ...PERMISSION_CATALOG,
-      'axeda:company:manage',
-      'axeda:business:manage',
-      'axeda:assignment:manage',
-      'axeda:invitation:manage',
-      'axeda:audit:read',
-    ],
+    permissions: companyAdmin,
   },
   'business-admin': {
     name: 'Administrador de negocio',
     permissions: [
-      ...PERMISSION_CATALOG.filter((p) => p !== P.holidayManage && p !== P.settingsManage),
+      ...ADMIN_CATALOG.filter(
+        (p) => p !== P.holidayManage && p !== P.settingsManage && p !== P.subscriptionRead,
+      ),
       'axeda:assignment:manage',
       'axeda:invitation:manage',
     ],
@@ -138,6 +160,7 @@ export type GrantLevel = 'site' | 'business' | 'company' | 'global';
  * hasta líder y administrador de negocio; un administrador de compañía, cualquiera.
  */
 export const GRANT_POLICY: Record<RoleKey, GrantLevel> = {
+  owner: 'global',
   worker: 'site',
   'acting-leader': 'site',
   leader: 'business',

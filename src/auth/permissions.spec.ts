@@ -2,15 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { GRANT_POLICY, PERMISSIONS, ROLES } from './permissions.js';
 
 describe('roles', () => {
-  it('hay seis roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
+  it('hay siete roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
     expect(Object.keys(ROLES).toSorted()).toEqual([
       'acting-leader',
       'business-admin',
       'company-admin',
       'hr',
       'leader',
+      'owner',
       'worker',
     ]);
+  });
+
+  it('solo el propietario paga la suscripción y solo la plataforma lo otorga (ADR 0022)', () => {
+    const owner: readonly string[] = ROLES.owner.permissions;
+    const admin: readonly string[] = ROLES['company-admin'].permissions;
+    expect(owner).toContain('subscription:manage');
+    expect(admin).not.toContain('subscription:manage');
+    expect(admin).toContain('subscription:read');
+    for (const p of admin) expect(owner, p).toContain(p);
+    expect(ROLES['business-admin'].permissions as readonly string[]).not.toContain('subscription:read');
+    expect(GRANT_POLICY.owner).toBe('global');
   });
 
   it('Recursos Humanos decide disputas pero no resuelve, marca ni designa (ADR 0019)', () => {

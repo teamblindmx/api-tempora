@@ -19,3 +19,14 @@ export const RequirePermission = (permission: Permission, scope?: PermissionRequ
 
 /** Ruta pública (sin sesión). Todo lo demás se deniega por defecto. */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
+
+export const PLATFORM_ACCESS_KEY = 'tempora:platform-access';
+export interface PlatformAccessOptions {
+  /** Se permite aunque la compañía esté en solo lectura (p. ej. pagar la suscripción). */
+  allowWhenReadOnly?: boolean;
+  /** Se permite aunque esté bloqueada (ver la suscripción y por qué está bloqueada). */
+  allowWhenBlocked?: boolean;
+}
+
+/** Excepción a las reglas de acceso de GestorGlobal (ADR 0022) para una ruta concreta. */
+export const PlatformAccess = (options: PlatformAccessOptions) => SetMetadata(PLATFORM_ACCESS_KEY, options);

@@ -137,6 +137,25 @@ const EnvSchema = z.object({
       }
       return parsed;
     }),
+  /**
+   * GestorGlobal, la plataforma del dueño (contrato v1). Sin GG_URL la integración está apagada: ninguna
+   * firma es válida y las compañías se comportan como antes (acceso completo).
+   */
+  GG_URL: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .pipe(z.url().optional()),
+  /** Nombre del producto en la plataforma (cabecera X-GG-Producto). */
+  GG_PRODUCTO: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{1,29}$/, 'minúsculas, números y guiones')
+    .default('tempora'),
+  /** Secretos del contrato, `keyId:secreto` (los genera el panel de GestorGlobal al registrar el producto). */
+  GG_SECRETO_ENTRANTE: optional(z.string().regex(/^[\w-]{1,20}:\S{16,}$/, 'formato keyId:secreto')),
+  /** El entrante anterior, solo mientras se rota. */
+  GG_SECRETO_ENTRANTE_ANTERIOR: optional(z.string().regex(/^[\w-]{1,20}:\S{16,}$/, 'formato keyId:secreto')),
+  GG_SECRETO_SALIENTE: optional(z.string().regex(/^[\w-]{1,20}:\S{16,}$/, 'formato keyId:secreto')),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   AUTH_POOL_MAX: z.coerce.number().int().min(1).max(100).default(5),
 });
@@ -203,6 +222,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         `Configuración inválida:\n${missing.map((m) => `  - ${m}: hace falta con WHATSAPP_PROVIDER=meta`).join('\n')}`,
       );
     }
+  }
+  if (config.GG_URL) {
+    const missing = [
+      !config.GG_SECRETO_ENTRANTE && 'GG_SECRETO_ENTRANTE',
+      !config.GG_SECRETO_SALIENTE && 'GG_SECRETO_SALIENTE',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      throw new ConfigError(
+        `Configuración inválida:\n${missing.map((m) => `  - ${m}: hace falta con GG_URL`).join('\n')}`,
+      );
+    }
+  } else if (config.GG_SECRETO_ENTRANTE || config.GG_SECRETO_SALIENTE) {
+    // Sin GG_URL la integración está apagada y los secretos se ignoran: toda firma de la plataforma
+    // daría 401 FirmaInvalida ("Llave desconocida"). Mejor no arrancar que fallar en silencio.
+    throw new ConfigError(
+      'Configuración inválida:\n  - GG_URL: hace falta con GG_SECRETO_ENTRANTE o GG_SECRETO_SALIENTE (URL de la API de GestorGlobal)',
+    );
   }
   if (config.SMS_PROVIDER === 'twilio') {
     const missing = [
