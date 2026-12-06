@@ -269,6 +269,35 @@ describe('Los administradores crean y configuran sedes', () => {
     expect([403, 404]).toContain(direct.status);
   });
 
+  it('un negocio con sedes no se borra; ya sin sedes, sí', async () => {
+    const business = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
+      companyId: x.companyA.id,
+      slug: `con-sedes-${Date.now()}`,
+      name: 'Negocio con sedes',
+    });
+    expect(business.status).toBe(200);
+    const site = await as(t, x.adminA).post('/api/auth/axeda/site/create', {
+      companyId: x.companyA.id,
+      businessId: business.body.id,
+      slug: `del-negocio-${Date.now()}`,
+      name: 'Sede del negocio',
+    });
+    expect(site.status).toBe(200);
+    const deleteBusiness = (who: typeof x.adminA, version: number) =>
+      as(t, who).post('/api/auth/axeda/business/delete', { id: business.body.id, version });
+
+    const blocked = await deleteBusiness(x.adminA, business.body.version);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({ code: 'TEMPORA_BUSINESS_HAS_SITES' });
+    // Otra compañía no se entera de si el negocio existe ni de si tiene sedes.
+    expect([403, 404]).toContain((await deleteBusiness(x.adminB, business.body.version)).status);
+
+    await as(t, x.adminA)
+      .post('/api/auth/axeda/site/delete', { id: site.body.id, version: site.body.version })
+      .expect(200);
+    await deleteBusiness(x.adminA, business.body.version).expect(200);
+  });
+
   it('el líder y el trabajador no crean sedes ni cambian su ubicación', async () => {
     for (const who of [x.leaderA1, x.workerA1]) {
       const r = await as(t, who).post('/api/auth/axeda/site/create', {

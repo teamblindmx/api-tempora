@@ -131,6 +131,11 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         await platformRules(pool, config, ctx.path, ctx.body);
+        if (ctx.path === '/axeda/business/delete') {
+          const session = await getSessionFromCtx(ctx);
+          if (session) await businessDeleteRule(pool, instance(), session.user.id, ctx.body);
+          return;
+        }
         if (!isGrantRoute(ctx.path)) return;
         const permission = GRANT_ROUTES[ctx.path];
         const session = await getSessionFromCtx(ctx);
@@ -241,6 +246,36 @@ async function platformRules(pool: pg.Pool, config: AppConfig, path: string, bod
       throw planLimitError(LIMITS.activeSites);
     }
   }
+}
+
+/**
+ * Un negocio con sedes no se borra: Axeda no borra sus sedes, que quedarían colgando de un negocio borrado
+ * y sin acceso para nadie. Solo se le dice a quien sí puede administrar los negocios de esa compañía; a
+ * cualquier otro le responde Axeda (403 o 404), sin revelar si el negocio existe.
+ */
+async function businessDeleteRule(pool: pg.Pool, ax: Axeda, userId: string, body: unknown) {
+  const id = field(body, 'id');
+  if (typeof id !== 'string') return;
+  const { rows } = await pool.query<{ companyId: string; sites: number }>(
+    `SELECT b."companyId", count(s.id)::int AS sites
+       FROM "axedaBusiness" b
+       LEFT JOIN "axedaSite" s ON s."businessId" = b.id AND s."deletedAt" IS NULL
+      WHERE b.id = $1
+      GROUP BY b."companyId"`,
+    [id],
+  );
+  const business = rows[0];
+  if (!business || business.sites === 0) return;
+  const scopes = await ax.scopesFor({ userId }, 'axeda:business:manage');
+  const canManage = scopes.some(
+    (s) => s.type === 'global' || (s.type === 'company' && s.id === business.companyId),
+  );
+  if (!canManage) return;
+  throw new APIError('CONFLICT', {
+    code: 'TEMPORA_BUSINESS_HAS_SITES',
+    message: 'El negocio todavía tiene sedes. Elimínalas antes de eliminar el negocio.',
+    details: { sites: business.sites },
+  });
 }
 
 /**
