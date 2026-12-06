@@ -72,7 +72,11 @@ Rutas por compañía, negocio y sede (el permiso se comprueba en cada una; el l�
    (`attendance/day`, `attendance/review`).
 5. **Baja de una persona**: `POST .../employees/:userId/offboard` revoca sus roles del lugar con la política
    de roles rol por rol, no permite la autobaja y queda en la bitácora con el motivo.
-6. **Pendiente de producto**: catálogo de puestos (hoy texto libre) y una lista de jornadas por revisar
+6. **Cambio de rol**: `POST .../employees/:userId/change-role` otorga el rol nuevo y quita el anterior en el mismo
+   lugar (conserva el vencimiento), con la política de roles aplicada a los dos; un rol que no tiene sentido en ese
+   lugar (p. ej. administrador de negocio en una sede) se rechaza, no permite el autocambio y queda en la bitácora
+   (`employee.role.change`). Lo cubre `test/change-role.e2e-spec.ts`.
+7. **Pendiente de producto**: catálogo de puestos (hoy texto libre) y una lista de jornadas por revisar
    de toda la compañía en una sola petición.
 
 ### Fase 4: qué falta y cómo

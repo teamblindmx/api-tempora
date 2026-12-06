@@ -211,6 +211,7 @@ Quién es una persona, su rol, las compañías, negocios y sedes y las invitacio
 | `PUT /companies/:companyId/employees/:userId`                   | `employee:manage` | Captura `{ department?, position?, photoUrl?, siteId? }`                     |
 | `PUT /businesses/:businessId/employees/:userId`                 | `employee:manage` | Lo mismo, solo con sedes del negocio                                         |
 | `POST .../employees/:userId/offboard` (compañía o negocio)      | `employee:manage` | Da de baja: quita sus roles del lugar `{ reason? }` → `{ revoked, skipped }` |
+| `POST .../employees/:userId/change-role` (compañía o negocio)  | `employee:manage` | Cambia su rol en un lugar `{ assignmentId, roleId, reason? }` → la persona          |
 | `GET .../assignable-roles` (compañía, negocio o sede)           | `employee:read`   | Roles que quien consulta puede ofrecer al invitar o asignar                  |
 | `GET /companies/:companyId/sites/overview` (y de negocio)       | `site:read`       | Todas las sedes de Axeda con nombre, estado y si ya están configuradas       |
 | `GET /companies/:companyId/attendance/summary` (y de negocio)   | `attendance:read` | Resumen del día por sede y total, más las sedes sin configurar               |
