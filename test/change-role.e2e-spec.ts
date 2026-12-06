@@ -103,6 +103,52 @@ describe('Cambio de rol', () => {
     ]);
   });
 
+  it('puede pasar a la persona a otro lugar: de trabajador en una sede a RH en toda la compañía', async () => {
+    const u = await newUser('rolAscenso', 10);
+    const created = await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
+    const r = await changeRole(x.adminA, u.userId, {
+      assignmentId: created.id,
+      roleId: x.roleId('hr'),
+      scope: { type: 'company', id: x.companyA.id },
+      reason: 'Pasa a recursos humanos',
+    }).expect(200);
+    expect(r.body.assignments).toEqual([
+      expect.objectContaining({ roleKey: 'hr', scope: { type: 'company', id: x.companyA.id } }),
+    ]);
+    const audit = await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/audit?action=employee.role.change&targetId=${u.userId}`)
+      .expect(200);
+    expect(audit.body[0]).toMatchObject({
+      before: expect.objectContaining({ roleKey: 'worker', scopeType: 'site' }),
+      after: expect.objectContaining({ roleKey: 'hr', scopeType: 'company', scopeId: x.companyA.id }),
+    });
+  });
+
+  it('el lugar nuevo debe ser de la compañía de la ruta y tener sentido para el rol', async () => {
+    const u = await newUser('rolLugarNuevo', 11);
+    const created = await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
+    const foreign = await changeRole(x.adminA, u.userId, {
+      assignmentId: created.id,
+      roleId: x.roleId('worker'),
+      scope: { type: 'site', id: x.siteB1.id },
+    }).expect(422);
+    expect(foreign.body.code).toBe('TEMPORA_EMPLOYEE_PLACE_NOT_IN_SCOPE');
+    const otherCompany = await changeRole(x.adminA, u.userId, {
+      assignmentId: created.id,
+      roleId: x.roleId('hr'),
+      scope: { type: 'company', id: x.companyB.id },
+    }).expect(422);
+    expect(otherCompany.body.code).toBe('TEMPORA_EMPLOYEE_PLACE_NOT_IN_SCOPE');
+    const nonsense = await changeRole(x.adminA, u.userId, {
+      assignmentId: created.id,
+      roleId: x.roleId('hr'),
+      scope: { type: 'site', id: x.siteA2.id },
+    }).expect(422);
+    expect(nonsense.body.code).toBe('TEMPORA_EMPLOYEE_ROLE_NOT_FITTING');
+    // Nada cambió.
+    expect((await assignmentsOf(u.userId)).map((a) => a.roleKey)).toEqual(['worker']);
+  });
+
   it('nadie se cambia el rol a sí mismo', async () => {
     const created = await assign(x.adminA, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
     const r = await changeRole(x.adminA, x.adminA.userId, {

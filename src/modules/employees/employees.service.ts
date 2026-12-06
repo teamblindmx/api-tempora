@@ -287,13 +287,19 @@ export class EmployeesService {
       );
     }
 
+    // El lugar del rol nuevo: el mismo, o uno distinto de la compañía o del negocio de la ruta.
+    const place: StaffScope = input.scope ?? { type: current.scopeType, id: current.scopeId };
+    if (input.scope && !(await this.directory.placeInScope(scope, input.scope))) {
+      fail(HttpStatus.UNPROCESSABLE_ENTITY, EMPLOYEE_ERRORS.placeNotInScope, 'Ese lugar no es de aquí');
+    }
+
     const { axeda, pool } = this.auth;
     const { rows } = await pool.query<{ id: string; key: string; name: string }>(
       `SELECT id, key, name FROM "axedaRole" WHERE id = $1 AND status = 'active'`,
       [input.roleId],
     );
     const next = rows[0];
-    if (!next || !(PLACES_BY_ROLE[next.key] ?? []).includes(current.scopeType)) {
+    if (!next || !(PLACES_BY_ROLE[next.key] ?? []).includes(place.type)) {
       fail(
         HttpStatus.UNPROCESSABLE_ENTITY,
         EMPLOYEE_ERRORS.roleNotFitting,
@@ -301,16 +307,21 @@ export class EmployeesService {
       );
     }
     if (
-      assignments.some(
-        (a) => a.scopeType === current.scopeType && a.scopeId === current.scopeId && a.roleKey === next.key,
-      )
+      assignments.some((a) => a.scopeType === place.type && a.scopeId === place.id && a.roleKey === next.key)
     ) {
       fail(HttpStatus.CONFLICT, EMPLOYEE_ERRORS.alreadyHasRole, 'La persona ya tiene ese rol aquí');
     }
 
-    const target = await axeda.resolveTarget({ type: current.scopeType, id: current.scopeId });
+    // Quitar el rol actual se revisa en su lugar; dar el nuevo, en el lugar nuevo (pueden ser distintos).
     const scopes = await axeda.scopesFor({ userId: actor.userId }, 'axeda:assignment:manage');
-    if (!target || !canGrant(grantorLevel(scopes, target), [current.roleKey, next.key])) {
+    const currentTarget = await axeda.resolveTarget({ type: current.scopeType, id: current.scopeId });
+    const placeTarget = await axeda.resolveTarget(place);
+    if (
+      !currentTarget ||
+      !placeTarget ||
+      !canGrant(grantorLevel(scopes, currentTarget), [current.roleKey]) ||
+      !canGrant(grantorLevel(scopes, placeTarget), [next.key])
+    ) {
       fail(
         HttpStatus.FORBIDDEN,
         EMPLOYEE_ERRORS.changeRoleForbidden,
@@ -323,7 +334,7 @@ export class EmployeesService {
       const created = await axeda.assignments.assign(actor, {
         userId,
         roleId: next.id,
-        scope: { type: current.scopeType, id: current.scopeId },
+        scope: { type: place.type, id: place.id },
         expiresAt: current.expiresAt,
       });
       createdId = created.id;
@@ -349,7 +360,7 @@ export class EmployeesService {
         targetType: 'employee',
         targetId: userId,
         before: auditSummary(current),
-        after: { roleKey: next.key, scopeType: current.scopeType, scopeId: current.scopeId },
+        after: { roleKey: next.key, scopeType: place.type, scopeId: place.id },
         ...(input.reason ? { reason: input.reason } : {}),
       }),
     );

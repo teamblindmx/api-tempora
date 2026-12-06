@@ -123,6 +123,8 @@ export const EMPLOYEE_ERRORS = {
   offboardForbidden: 'TEMPORA_GRANT_FORBIDDEN',
   /** Nadie se cambia el rol a sí mismo: otra persona con autoridad lo hace. */
   selfChangeRole: 'TEMPORA_EMPLOYEE_SELF_CHANGE_ROLE',
+  /** El lugar nuevo no es de la compañía o el negocio de la ruta. */
+  placeNotInScope: 'TEMPORA_EMPLOYEE_PLACE_NOT_IN_SCOPE',
   /** El rol nuevo no existe, está inactivo o no tiene sentido en ese lugar (p. ej. un administrador de negocio en una sede). */
   roleNotFitting: 'TEMPORA_EMPLOYEE_ROLE_NOT_FITTING',
   /** La persona ya tiene ese rol en ese lugar. */
@@ -161,6 +163,13 @@ export class OffboardResultDto extends createZodDto(OffboardResultSchema) {}
 export const ChangeRoleInputSchema = z.object({
   assignmentId: z.string().min(1).max(128),
   roleId: z.string().min(1).max(128),
+  /**
+   * El lugar del rol nuevo, si cambia (p. ej. de trabajador en una sede a RH en toda la compañía). Sin esto
+   * se queda en el mismo lugar. Debe ser de la compañía o del negocio de la ruta.
+   */
+  scope: z
+    .object({ type: z.enum(['company', 'business', 'site']), id: z.string().min(1).max(128) })
+    .optional(),
   reason: text(500).optional(),
 });
 export type ChangeRoleInput = z.infer<typeof ChangeRoleInputSchema>;

@@ -203,6 +203,21 @@ export class StaffDirectory {
     return rows;
   }
 
+  /** ¿Es `place` (la compañía, un negocio o una sede, vigentes) parte de este lugar, o el lugar mismo? */
+  async placeInScope(scope: StaffScope, place: StaffScope): Promise<boolean> {
+    if (place.type === 'site') return this.siteInScope(scope, place.id);
+    if (place.type === 'business') {
+      if (scope.type === 'site') return false;
+      const sql =
+        scope.type === 'company'
+          ? `SELECT 1 FROM "axedaBusiness" WHERE id = $2 AND "companyId" = $1 AND "deletedAt" IS NULL`
+          : `SELECT 1 FROM "axedaBusiness" WHERE id = $2 AND id = $1 AND "deletedAt" IS NULL`;
+      const { rowCount } = await this.auth.pool.query(sql, [scope.id, place.id]);
+      return (rowCount ?? 0) > 0;
+    }
+    return scope.type === 'company' && scope.id === place.id;
+  }
+
   /** ¿Es `siteId` una sede (no dada de baja) de este lugar? */
   async siteInScope(scope: StaffScope, siteId: string): Promise<boolean> {
     const sql = {
