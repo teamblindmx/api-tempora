@@ -1,6 +1,6 @@
 # ADR 0013: Panel del líder, marcado manual y exportación
 
-- Estado: propuesta
+- Estado: aceptada (implementada y cubierta por las pruebas e2e)
 - Fecha: 2026-11-18
 
 ## Contexto

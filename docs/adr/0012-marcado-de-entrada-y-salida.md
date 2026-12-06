@@ -1,6 +1,6 @@
 # ADR 0012: Marcado de entrada y salida
 
-- Estado: propuesta
+- Estado: aceptada (implementada y cubierta por las pruebas e2e)
 - Fecha: 2026-11-18
 
 ## Contexto

@@ -1,6 +1,6 @@
 # ADR 0015: Corrección de horas, revisión de jornadas y avisos al líder
 
-- Estado: propuesta
+- Estado: aceptada (implementada y cubierta por las pruebas e2e)
 - Fecha: 2026-11-23
 
 ## Contexto
