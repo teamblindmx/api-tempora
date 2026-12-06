@@ -55,6 +55,20 @@ export const EmployeeListSchema = z.object({
 });
 export class EmployeeListDto extends createZodDto(EmployeeListSchema) {}
 
+/** Cuántas personas hay en el lugar, en total y por situación (una persona puede contar en varias). */
+export const EmployeeSummarySchema = z.object({
+  total: z.number().int(),
+  /** Pueden entrar. */
+  active: z.number().int(),
+  /** Con la cuenta bloqueada. */
+  banned: z.number().int(),
+  /** Pueden entrar pero aún no confirman su correo o su celular. */
+  unverified: z.number().int(),
+  /** Les falta algún dato laboral (departamento, puesto o sede base). */
+  incompleteProfile: z.number().int(),
+});
+export class EmployeeSummaryDto extends createZodDto(EmployeeSummarySchema) {}
+
 export const EmployeeListQuerySchema = z.object({
   /** Busca en nombre, correo y teléfono. */
   q: z.string().trim().max(100).optional(),
@@ -67,6 +81,8 @@ export const EmployeeListQuerySchema = z.object({
    * confirman su correo o su celular (`unverified`).
    */
   status: z.enum(['active', 'banned', 'unverified']).optional(),
+  /** `incomplete`: solo a quienes les falta algún dato laboral (departamento, puesto o sede base). */
+  profile: z.enum(['incomplete']).optional(),
   /** `name`: A–Z (por defecto), `-name`: Z–A, `recent`: los últimos en registrarse primero. */
   sort: z.enum(['name', '-name', 'recent']).default('name'),
   limit: z.coerce.number().int().min(1).max(200).default(50),

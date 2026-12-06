@@ -36,6 +36,12 @@ export interface StaffQuery {
   /** Clave del rol (worker, leader…). */
   role?: string | undefined;
   status?: 'active' | 'banned' | 'unverified' | undefined;
+  /**
+   * `incomplete`: solo quienes NO están en `completeProfileUserIds` (los ids con todos sus datos laborales,
+   * que salen de la base de Tempora: aquí solo se leen las cuentas).
+   */
+  profile?: 'incomplete' | undefined;
+  completeProfileUserIds?: readonly string[] | undefined;
   sort?: StaffSort | undefined;
   limit: number;
   offset: number;
@@ -118,6 +124,10 @@ export class StaffDirectory {
     if (onAssignment.length > 0) {
       conds.push(`EXISTS (SELECT 1 FROM scoped x WHERE x."userId" = u.id AND ${onAssignment.join(' AND ')})`);
     }
+    if (query.profile === 'incomplete') {
+      params.push([...(query.completeProfileUserIds ?? [])]);
+      conds.push(`u.id <> ALL($${params.length}::text[])`);
+    }
     if (query.status === 'unverified') conds.push(UNVERIFIED);
     else if (query.status)
       conds.push(`COALESCE(u.banned, false) = ${query.status === 'banned' ? 'true' : 'false'}`);
@@ -158,6 +168,27 @@ export class StaffDirectory {
       [[...new Set(userIds)]],
     );
     return new Map(rows.map((u) => [u.id, u]));
+  }
+
+  /** Cuántas personas hay en el lugar y cuántas en cada situación, con una sola consulta. */
+  async summary(scope: StaffScope, at: Date, completeProfileUserIds: readonly string[]) {
+    const { rows } = await this.auth.pool.query<{
+      total: number;
+      active: number;
+      banned: number;
+      unverified: number;
+      incompleteProfile: number;
+    }>(
+      `${scopedAssignments(scope.type)}
+       SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE COALESCE(u.banned, false) = false)::int AS active,
+              COUNT(*) FILTER (WHERE COALESCE(u.banned, false) = true)::int AS banned,
+              COUNT(*) FILTER (WHERE ${UNVERIFIED})::int AS unverified,
+              COUNT(*) FILTER (WHERE u.id <> ALL($3::text[]))::int AS "incompleteProfile"
+         FROM "user" u WHERE u.id IN (SELECT "userId" FROM scoped)`,
+      [scope.id, at, [...completeProfileUserIds]],
+    );
+    return rows[0] ?? { total: 0, active: 0, banned: 0, unverified: 0, incompleteProfile: 0 };
   }
 
   /** Sus asignaciones vigentes dentro del lugar. Una persona sin ninguna no es "de este lugar". */

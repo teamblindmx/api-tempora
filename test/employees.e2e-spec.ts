@@ -414,6 +414,40 @@ describe('Datos de recursos humanos', () => {
     expect(update?.before).toMatchObject({ department: 'Producción', position: 'Operador' });
   });
 
+  it('filtra a quienes les faltan datos laborales y resume los totales', async () => {
+    const base = `/api/v1/companies/${x.companyA.id}/employees`;
+    const id = x.workerA1.userId;
+    // Con departamento, puesto y sede base queda completo; con uno solo, todavía no.
+    await as(t, x.adminA).put(`${base}/${id}`, { position: 'Soldador' }).expect(200);
+    const partial = await as(t, x.adminA).get(`${base}?profile=incomplete`).expect(200);
+    expect(ids(partial.body)).toContain(id);
+
+    await as(t, x.adminA).put(`${base}/${id}`, { department: 'Producción', siteId: x.siteA1.id }).expect(200);
+    const incomplete = await as(t, x.adminA).get(`${base}?profile=incomplete`).expect(200);
+    expect(ids(incomplete.body)).not.toContain(id);
+    expect(ids(incomplete.body)).toContain(x.adminA.userId);
+
+    const all = await as(t, x.adminA).get(base).expect(200);
+    const summary = await as(t, x.adminA).get(`${base}/summary`).expect(200);
+    expect(summary.body).toMatchObject({
+      total: all.body.total,
+      incompleteProfile: incomplete.body.total,
+    });
+    expect(summary.body.active + summary.body.banned).toBe(summary.body.total);
+    expect(summary.body.unverified).toBeLessThanOrEqual(summary.body.total);
+
+    // Se combina con otros filtros y respeta el lugar: la compañía B no ve a nadie de A.
+    const inSite = await as(t, x.adminA).get(`${base}?profile=incomplete&siteId=${x.siteA1.id}`).expect(200);
+    expect(ids(inSite.body)).not.toContain(id);
+    const other = await as(t, x.adminB)
+      .get(`/api/v1/companies/${x.companyB.id}/employees/summary`)
+      .expect(200);
+    expect(other.body.total).toBe(1);
+    await as(t, x.adminB).get(`${base}/summary`).expect(403);
+    await as(t, x.workerA1).get(`${base}/summary`).expect(403);
+    await as(t, x.adminA).get(`${base}?profile=otro`).expect(400);
+  });
+
   describe('reenviar la confirmación del correo', () => {
     const path = (userId: string) =>
       `/api/v1/companies/${x.companyA.id}/employees/${userId}/resend-verification`;

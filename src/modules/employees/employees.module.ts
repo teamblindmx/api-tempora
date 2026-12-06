@@ -10,6 +10,7 @@ import {
   EmployeeListDto,
   EmployeeListQueryDto,
   EmployeeProfileInputDto,
+  EmployeeSummaryDto,
   OffboardInputDto,
   OffboardResultDto,
   ResendVerificationResultDto,
@@ -38,6 +39,14 @@ class EmployeesController {
   @ZodResponse({ type: EmployeeListDto })
   listForCompany(@Param('companyId') _companyId: string, @Query() query: EmployeeListQueryDto) {
     return this.employees.list('company', query);
+  }
+
+  /** Totales del lugar (personas, bloqueadas, sin confirmar, con datos laborales incompletos). */
+  @Get('companies/:companyId/employees/summary')
+  @RequirePermission(PERMISSIONS.employeeRead, { company: 'companyId' })
+  @ZodResponse({ type: EmployeeSummaryDto })
+  summaryForCompany(@Param('companyId') _companyId: string) {
+    return this.employees.summary('company');
   }
 
   @Get('companies/:companyId/employees/:userId')
@@ -103,6 +112,13 @@ class EmployeesController {
     return this.employees.list('business', query);
   }
 
+  @Get('businesses/:businessId/employees/summary')
+  @RequirePermission(PERMISSIONS.employeeRead, { business: 'businessId' })
+  @ZodResponse({ type: EmployeeSummaryDto })
+  summaryForBusiness(@Param('businessId') _businessId: string) {
+    return this.employees.summary('business');
+  }
+
   @Get('businesses/:businessId/employees/:userId')
   @RequirePermission(PERMISSIONS.employeeRead, { business: 'businessId' })
   @ZodResponse({ type: EmployeeDto })
@@ -161,6 +177,13 @@ class EmployeesController {
   @ZodResponse({ type: EmployeeListDto })
   listForSite(@Param('siteId') _siteId: string, @Query() query: EmployeeListQueryDto) {
     return this.employees.list('site', query);
+  }
+
+  @Get('sites/:siteId/employees/summary')
+  @RequirePermission(PERMISSIONS.employeeRead, { site: 'siteId' })
+  @ZodResponse({ type: EmployeeSummaryDto })
+  summaryForSite(@Param('siteId') _siteId: string) {
+    return this.employees.summary('site');
   }
 
   @Get('sites/:siteId/employees/:userId')

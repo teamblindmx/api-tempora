@@ -133,6 +133,23 @@ export class EmployeesService {
     }));
   }
 
+  /** Quiénes tienen completos sus datos laborales (departamento, puesto y sede base). */
+  private completeProfileIds() {
+    return this.db.run(async (tx, companyId) => {
+      const rows = await tx.employeeProfile.findMany({
+        where: { companyId, department: { not: null }, position: { not: null }, siteId: { not: null } },
+        select: { userId: true },
+      });
+      return rows.map((r) => r.userId);
+    });
+  }
+
+  /** Totales del lugar: cuántas personas hay y cuántas están bloqueadas, sin confirmar o con datos laborales incompletos. */
+  async summary(type: StaffScopeType) {
+    const scope = this.scope(type);
+    return this.directory.summary(scope, this.clock.now(), await this.completeProfileIds());
+  }
+
   async list(type: StaffScopeType, query: EmployeeListQueryDto) {
     const scope = this.scope(type);
     const at = this.clock.now();
@@ -141,6 +158,9 @@ export class EmployeesService {
       siteId: query.siteId,
       role: query.role,
       status: query.status,
+      ...(query.profile
+        ? { profile: query.profile, completeProfileUserIds: await this.completeProfileIds() }
+        : {}),
       sort: query.sort,
       limit: query.limit,
       offset: query.offset,
