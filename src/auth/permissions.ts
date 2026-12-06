@@ -128,6 +128,7 @@ export const ROLES = {
       ...ADMIN_CATALOG.filter(
         (p) => p !== P.holidayManage && p !== P.settingsManage && p !== P.subscriptionRead,
       ),
+      'axeda:site:manage',
       'axeda:assignment:manage',
       'axeda:invitation:manage',
     ],
