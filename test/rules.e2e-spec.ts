@@ -45,10 +45,14 @@ const setNow = (iso: string) => {
 };
 const site = () => x.siteA1.id;
 const newCode = async (ttlMinutes = 30, siteId = site(), by: TestUser = x.leaderA1) =>
-  (await as(t, by).post(`/api/v1/sites/${siteId}/daily-code`, { ttlMinutes }).expect(201)).body.code as string;
+  (await as(t, by).post(`/api/v1/sites/${siteId}/daily-code`, { ttlMinutes }).expect(201)).body
+    .code as string;
 const checkIn = async (user: TestUser, siteId = site(), by: TestUser = x.leaderA1) =>
   as(t, user)
-    .post(`/api/v1/sites/${siteId}/attendance/check-in`, { code: await newCode(30, siteId, by), location: NEAR })
+    .post(`/api/v1/sites/${siteId}/attendance/check-in`, {
+      code: await newCode(30, siteId, by),
+      location: NEAR,
+    })
     .expect(201);
 const checkOut = (user: TestUser, body: object = {}, siteId = site()) =>
   as(t, user).post(`/api/v1/sites/${siteId}/attendance/check-out`, { location: NEAR, ...body });
@@ -56,7 +60,8 @@ const panel = (by: TestUser, date?: string) =>
   as(t, by).get(`/api/v1/sites/${site()}/attendance/day${date ? `?date=${date}` : ''}`);
 const calendar = (by: TestUser, month = '2026-12') =>
   as(t, by).get(`/api/v1/sites/${site()}/attendance/me/calendar?month=${month}`);
-const justify = (by: TestUser, body: object) => as(t, by).post(`/api/v1/sites/${site()}/justifications`, body);
+const justify = (by: TestUser, body: object) =>
+  as(t, by).post(`/api/v1/sites/${site()}/justifications`, body);
 const authorize = (by: TestUser, body: object, siteId = site()) =>
   as(t, by).post(`/api/v1/sites/${siteId}/overtime`, body);
 const entryOf = (body: { entries: { person: { userId: string } }[] }, u: TestUser) =>
@@ -210,7 +215,10 @@ describe('Retardos y entrada tardía (regla 10)', () => {
     setNow('2026-12-02T13:30:00Z'); // 07:30
     const code = await newCode(20); // vence a las 07:50
     setNow('2026-12-02T14:20:00Z'); // 08:20
-    const normal = await as(t, carla).post(`/api/v1/sites/${site()}/attendance/check-in`, { code, location: NEAR });
+    const normal = await as(t, carla).post(`/api/v1/sites/${site()}/attendance/check-in`, {
+      code,
+      location: NEAR,
+    });
     expect(normal.status).toBe(422);
     expect(normal.body.code).toBe('TEMPORA_CODE_EXPIRED');
     const late = await as(t, carla)
@@ -307,13 +315,17 @@ describe('Justificaciones (regla 12, versión simple)', () => {
 
   it('el líder ve las pendientes y aprueba; rechazar exige comentario; se resuelve una vez', async () => {
     setNow('2026-12-02T15:00:00Z');
-    const list = await as(t, x.leaderA1).get(`/api/v1/sites/${site()}/justifications?status=pending`).expect(200);
+    const list = await as(t, x.leaderA1)
+      .get(`/api/v1/sites/${site()}/justifications?status=pending`)
+      .expect(200);
     const item = list.body.items.find((j: { id: string }) => j.id === lateId);
     expect(item).toMatchObject({ status: 'pending', person: { userId: ana.userId, name: 'Ana' } });
 
     await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/justifications/${lateId}/reject`, {}).expect(400);
     const ok = await as(t, x.leaderA1)
-      .post(`/api/v1/sites/${site()}/justifications/${lateId}/approve`, { comment: 'Hubo bloqueo en la carretera' })
+      .post(`/api/v1/sites/${site()}/justifications/${lateId}/approve`, {
+        comment: 'Hubo bloqueo en la carretera',
+      })
       .expect(200);
     expect(ok.body).toMatchObject({
       status: 'approved',
@@ -337,7 +349,9 @@ describe('Justificaciones (regla 12, versión simple)', () => {
       await as(t, x.leaderA1).get(`/api/v1/sites/${site()}/justifications?status=pending`).expect(200)
     ).body.items.filter((j: { userId: string }) => j.userId === carla.userId);
     const r = await as(t, x.leaderA1)
-      .post(`/api/v1/sites/${site()}/justifications/${absence.id}/reject`, { comment: 'No trajo comprobante' })
+      .post(`/api/v1/sites/${site()}/justifications/${absence.id}/reject`, {
+        comment: 'No trajo comprobante',
+      })
       .expect(200);
     expect(r.body).toMatchObject({ status: 'rejected', resolutionComment: 'No trajo comprobante' });
     const cal = await calendar(carla).expect(200);
@@ -353,7 +367,10 @@ describe('Justificaciones (regla 12, versión simple)', () => {
     await as(t, encargado).get(`/api/v1/sites/${site()}/justifications`).expect(403);
     await as(t, x.adminB).get(`/api/v1/sites/${site()}/justifications`).expect(403);
     // Desde su propia compañía, la de A no existe.
-    const other = await as(t, x.adminB).post(`/api/v1/sites/${x.siteB1.id}/justifications/${lateId}/approve`, {});
+    const other = await as(t, x.adminB).post(
+      `/api/v1/sites/${x.siteB1.id}/justifications/${lateId}/approve`,
+      {},
+    );
     expect(other.status).toBe(404);
 
     // El líder también marca: si él llega tarde, su justificación la resuelve otro.
@@ -364,10 +381,15 @@ describe('Justificaciones (regla 12, versión simple)', () => {
       kind: 'late',
       reason: 'Junta en oficinas',
     }).expect(201);
-    const self = await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/justifications/${own.body.id}/approve`, {});
+    const self = await as(t, x.leaderA1).post(
+      `/api/v1/sites/${site()}/justifications/${own.body.id}/approve`,
+      {},
+    );
     expect(self.status).toBe(403);
     expect(self.body.code).toBe('TEMPORA_JUSTIFICATION_SELF');
-    await as(t, x.adminA).post(`/api/v1/sites/${site()}/justifications/${own.body.id}/approve`, {}).expect(200);
+    await as(t, x.adminA)
+      .post(`/api/v1/sites/${site()}/justifications/${own.body.id}/approve`, {})
+      .expect(200);
   });
 });
 
@@ -634,7 +656,9 @@ describe('Festivos y descansos (reglas 15 y 16)', () => {
     await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/holidays`).expect(403);
     const b = await as(t, x.adminB).get(`/api/v1/companies/${x.companyB.id}/holidays`).expect(200);
     expect(b.body.items).toEqual([]);
-    const all = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/holidays?year=2026`).expect(200);
+    const all = await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/holidays?year=2026`)
+      .expect(200);
     const navidad = all.body.items.find((h: { name: string }) => h.name === 'Navidad');
     await request(t.server)
       .delete(`/api/v1/companies/${x.companyB.id}/holidays/${navidad.id}`)
@@ -649,6 +673,27 @@ describe('Festivos y descansos (reglas 15 y 16)', () => {
     expect(await auditOf(x.companyA.id, 'holiday.delete')).toEqual([
       expect.objectContaining({ actor_user_id: x.adminA.userId }),
     ]);
+  });
+
+  it('en la ruta de una sede solo se borran los festivos propios de esa sede', async () => {
+    const del = (who: TestUser, siteId: string, id: string) =>
+      request(t.server)
+        .delete(`/api/v1/sites/${siteId}/holidays/${id}`)
+        .set('Cookie', who.cookie)
+        .set('Origin', 'http://localhost:5173');
+    const own = await as(t, x.adminA)
+      .post(`/api/v1/sites/${site()}/holidays`, { date: '2027-07-25', name: 'Fiesta patronal' })
+      .expect(201);
+    const list = await as(t, x.adminA).get(`/api/v1/sites/${site()}/holidays?year=2027`).expect(200);
+    const company = list.body.items.find((h: { name: string }) => h.name === 'Año Nuevo');
+    // Uno de la compañía no se borra desde una sede, ni el de una sede desde otra.
+    await del(x.adminA, site(), company.id).expect(404);
+    await del(x.adminA, x.siteA2.id, own.body.id).expect(404);
+    await del(x.leaderA1, site(), own.body.id).expect(403);
+    await del(x.adminA, site(), own.body.id).expect(204);
+    const after = await as(t, x.adminA).get(`/api/v1/sites/${site()}/holidays?year=2027`).expect(200);
+    expect(after.body.items.map((h: { name: string }) => h.name)).not.toContain('Fiesta patronal');
+    expect(after.body.items.map((h: { name: string }) => h.name)).toContain('Año Nuevo');
   });
 });
 
@@ -687,6 +732,7 @@ describe('Exportación y OpenAPI', () => {
       '/api/v1/companies/{companyId}/holidays/statutory',
       '/api/v1/companies/{companyId}/holidays/{id}',
       '/api/v1/sites/{siteId}/holidays',
+      '/api/v1/sites/{siteId}/holidays/{id}',
     ]) {
       expect(paths, p).toContain(p);
     }

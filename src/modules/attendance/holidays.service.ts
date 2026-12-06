@@ -121,11 +121,14 @@ export class HolidaysService {
     });
   }
 
+  /** En una ruta de sede solo alcanza los festivos propios de esa sede, no los de la compañía. */
   remove(id: string) {
+    const siteId = this.cls.get('siteId');
     return this.db.run(async (tx, companyId) => {
-      const h = await tx.holiday.findFirst({ where: { id, companyId } });
+      const where = { id, companyId, ...(siteId ? { siteId } : {}) };
+      const h = await tx.holiday.findFirst({ where });
       if (!h) fail(HttpStatus.NOT_FOUND, ATTENDANCE_ERRORS.holidayNotFound, 'No existe ese festivo');
-      await tx.holiday.deleteMany({ where: { id, companyId } });
+      await tx.holiday.deleteMany({ where });
       await this.audit.record(tx, companyId, {
         action: 'holiday.delete',
         targetType: 'holiday',

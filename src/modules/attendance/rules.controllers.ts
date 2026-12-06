@@ -296,6 +296,14 @@ class HolidaysController {
   siteCreate(@Param('siteId') _siteId: string, @Body() body: CreateHolidayDto) {
     return this.holidays.create(body.date, body.name);
   }
+
+  /** Borra un festivo propio de la sede; los de la compañía se borran en la ruta de la compañía. */
+  @Delete('sites/:siteId/holidays/:id')
+  @HttpCode(204)
+  @RequirePermission(PERMISSIONS.holidayManage, { site: 'siteId' })
+  async siteRemove(@Param('siteId') _siteId: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    await this.holidays.remove(id);
+  }
 }
 
 /** Comisiones (regla 11, ADR 0018): el líder marca a alguien "en comisión" con motivo y hora. */
