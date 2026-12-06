@@ -1,0 +1,91 @@
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+/** Un lugar donde una persona tiene un rol (compañía, negocio o sede de Axeda). */
+const ScopeSchema = z.object({ type: z.enum(['company', 'business', 'site']), id: z.string() });
+
+/** Una asignación vigente de Axeda, con el nombre del rol y del lugar para mostrarla sin otra consulta. */
+export const EmployeeAssignmentSchema = z.object({
+  id: z.string(),
+  /** Clave del rol (solo informativa: la interfaz decide por permisos, no por el nombre del rol). */
+  roleKey: z.string(),
+  roleName: z.string(),
+  scope: ScopeSchema,
+  scopeName: z.string().nullable(),
+  /** Una asignación con vencimiento (encargado) deja de valer sola. */
+  expiresAt: z.iso.datetime().nullable(),
+});
+
+/** Datos de recursos humanos que guarda Tempora (el nombre, correo y teléfono viven en Axeda). */
+export const EmployeeProfileSchema = z.object({
+  department: z.string().nullable(),
+  position: z.string().nullable(),
+  photoUrl: z.string().nullable(),
+  /** Sede base de la persona (id de Axeda). */
+  siteId: z.string().nullable(),
+  updatedAt: z.iso.datetime(),
+});
+
+export const EmployeeSchema = z.object({
+  userId: z.string(),
+  name: z.string(),
+  /** Null si solo entra por teléfono (Axeda le pone un correo de relleno). */
+  email: z.string().nullable(),
+  phoneNumber: z.string().nullable(),
+  /** Bloqueada en Axeda: no puede entrar. */
+  banned: z.boolean(),
+  /** Sus asignaciones vigentes dentro del lugar que se consulta. */
+  assignments: z.array(EmployeeAssignmentSchema),
+  /** Null mientras nadie capture sus datos de recursos humanos. */
+  profile: EmployeeProfileSchema.nullable(),
+});
+export class EmployeeDto extends createZodDto(EmployeeSchema) {}
+
+export const EmployeeListSchema = z.object({
+  items: z.array(EmployeeSchema),
+  total: z.number().int(),
+  limit: z.number().int(),
+  offset: z.number().int(),
+});
+export class EmployeeListDto extends createZodDto(EmployeeListSchema) {}
+
+export const EmployeeListQuerySchema = z.object({
+  /** Busca en nombre, correo y teléfono. */
+  q: z.string().trim().max(100).optional(),
+  /** Solo quienes tienen una asignación en esa sede (en una ruta de sede se ignora). */
+  siteId: z.string().min(1).max(128).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export class EmployeeListQueryDto extends createZodDto(EmployeeListQuerySchema) {}
+
+/**
+ * Captura de los datos de recursos humanos. Lo que no se manda se queda igual; `null` lo borra.
+ * La persona, su correo y su rol se administran en Axeda (invitaciones y asignaciones).
+ */
+export const EmployeeProfileInputSchema = z
+  .object({
+    department: text(80).nullable().optional(),
+    position: text(80).nullable().optional(),
+    photoUrl: z
+      .url({ protocol: /^https$/ })
+      .max(500)
+      .nullable()
+      .optional(),
+    /** Sede base: una sede de la compañía que ya tenga ubicación en Tempora. */
+    siteId: z.string().min(1).max(128).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Manda al menos un campo' });
+export type EmployeeProfileInput = z.infer<typeof EmployeeProfileInputSchema>;
+export class EmployeeProfileInputDto extends createZodDto(EmployeeProfileInputSchema) {}
+
+export const EMPLOYEE_ERRORS = {
+  /** La persona no tiene ninguna asignación en el lugar de la ruta. */
+  notFound: 'TEMPORA_EMPLOYEE_NOT_FOUND',
+  /** La sede base no es de la compañía o del negocio de la ruta. */
+  siteNotInScope: 'TEMPORA_EMPLOYEE_SITE_NOT_IN_SCOPE',
+  /** La sede existe en Axeda pero aún no tiene ubicación configurada en Tempora. */
+  siteNotConfigured: 'TEMPORA_EMPLOYEE_SITE_NOT_CONFIGURED',
+} as const;

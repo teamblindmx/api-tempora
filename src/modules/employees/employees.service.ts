@@ -1,0 +1,179 @@
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { ClsService } from 'nestjs-cls';
+import { Clock } from '../../common/clock.js';
+import { TenantDb } from '../../database/tenant-db.service.js';
+import type { RequestContext } from '../../tenancy/request-context.js';
+import { AuditService } from '../audit/audit.service.js';
+import {
+  EMPLOYEE_ERRORS,
+  type EmployeeProfileInput,
+  type EmployeeListQueryDto,
+} from './employees.schemas.js';
+import { type StaffAssignment, StaffDirectory, type StaffScope, type StaffUser } from './staff.directory.js';
+
+/** Dónde se consulta, según la ruta: la compañía, el negocio o la sede que PermissionGuard dejó en el contexto. */
+export type StaffScopeType = StaffScope['type'];
+
+type ProfileRow = NonNullable<
+  Awaited<ReturnType<Parameters<Parameters<TenantDb['run']>[0]>[0]['employeeProfile']['findFirst']>>
+>;
+
+function fail(status: HttpStatus, code: string, message: string): never {
+  throw new HttpException({ statusCode: status, code, message }, status);
+}
+
+const toProfile = (p: ProfileRow | undefined) =>
+  p
+    ? {
+        department: p.department,
+        position: p.position,
+        photoUrl: p.photoUrl,
+        siteId: p.siteId,
+        updatedAt: p.updatedAt.toISOString(),
+      }
+    : null;
+
+const toAssignment = (a: StaffAssignment) => ({
+  id: a.assignmentId,
+  roleKey: a.roleKey,
+  roleName: a.roleName,
+  scope: { type: a.scopeType, id: a.scopeId },
+  scopeName: a.scopeName,
+  expiresAt: a.expiresAt ? a.expiresAt.toISOString() : null,
+});
+
+const snapshot = (p: ProfileRow) => ({
+  department: p.department,
+  position: p.position,
+  photoUrl: p.photoUrl,
+  siteId: p.siteId,
+});
+
+/** Los campos que sí se mandaron (undefined = no tocar; null = borrar). */
+const provided = (input: EmployeeProfileInput) =>
+  Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as EmployeeProfileInput;
+
+/**
+ * Personas de una compañía, negocio o sede: quién es (Axeda), qué rol tiene ahí (Axeda) y sus datos de
+ * recursos humanos (Tempora). Alta y baja de personas y roles se hacen con las invitaciones y
+ * asignaciones de Axeda, que ya pasan por la política de roles (ADR 0010); aquí solo se leen y se
+ * capturan sus datos de recursos humanos.
+ */
+@Injectable()
+export class EmployeesService {
+  constructor(
+    private readonly directory: StaffDirectory,
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cls: ClsService<RequestContext>,
+    private readonly clock: Clock,
+  ) {}
+
+  /** El lugar de la petición, leído del contexto que llenó PermissionGuard (nunca del cliente). */
+  private scope(type: StaffScopeType): StaffScope {
+    const id = this.cls.get(type === 'company' ? 'companyId' : type === 'business' ? 'businessId' : 'siteId');
+    if (!id) throw new Error(`La consulta de personas necesita una ruta de ${type}`);
+    return { type, id };
+  }
+
+  private profiles(userIds: readonly string[]) {
+    return this.db.run(async (tx, companyId) => {
+      if (userIds.length === 0) return new Map<string, ProfileRow>();
+      const rows = await tx.employeeProfile.findMany({ where: { companyId, userId: { in: [...userIds] } } });
+      return new Map(rows.map((p) => [p.userId, p]));
+    });
+  }
+
+  private assemble(
+    users: readonly StaffUser[],
+    assignments: readonly StaffAssignment[],
+    profiles: Map<string, ProfileRow>,
+  ) {
+    return users.map((u) => ({
+      userId: u.id,
+      name: u.name,
+      // Quien entra solo con teléfono tiene un correo de relleno que no se muestra.
+      email: u.email.endsWith('@phone.invalid') ? null : u.email,
+      phoneNumber: u.phoneNumber,
+      banned: u.banned,
+      assignments: assignments.filter((a) => a.userId === u.id).map(toAssignment),
+      profile: toProfile(profiles.get(u.id)),
+    }));
+  }
+
+  async list(type: StaffScopeType, query: EmployeeListQueryDto) {
+    const scope = this.scope(type);
+    const at = this.clock.now();
+    const { users, total } = await this.directory.page(scope, at, {
+      q: query.q || undefined,
+      siteId: query.siteId,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    const ids = users.map((u) => u.id);
+    const [assignments, profiles] = await Promise.all([
+      this.directory.assignments(scope, at, ids),
+      this.profiles(ids),
+    ]);
+    return {
+      items: this.assemble(users, assignments, profiles),
+      total,
+      limit: query.limit,
+      offset: query.offset,
+    };
+  }
+
+  /** Una persona del lugar. 404 si no tiene ninguna asignación aquí (igual que si no existe). */
+  async get(type: StaffScopeType, userId: string) {
+    const scope = this.scope(type);
+    const at = this.clock.now();
+    const assignments = await this.directory.assignments(scope, at, [userId]);
+    const user = (await this.directory.users([userId])).get(userId);
+    if (!user || assignments.length === 0) {
+      fail(HttpStatus.NOT_FOUND, EMPLOYEE_ERRORS.notFound, 'No encontramos a esa persona en este lugar');
+    }
+    const profiles = await this.profiles([userId]);
+    return this.assemble([user], assignments, profiles)[0]!;
+  }
+
+  /** Captura o corrige los datos de recursos humanos de una persona del lugar, con auditoría. */
+  async updateProfile(type: StaffScopeType, userId: string, input: EmployeeProfileInput) {
+    const scope = this.scope(type);
+    const at = this.clock.now();
+    const assignments = await this.directory.assignments(scope, at, [userId]);
+    if (assignments.length === 0) {
+      fail(HttpStatus.NOT_FOUND, EMPLOYEE_ERRORS.notFound, 'No encontramos a esa persona en este lugar');
+    }
+    if (input.siteId && !(await this.directory.siteInScope(scope, input.siteId))) {
+      fail(HttpStatus.UNPROCESSABLE_ENTITY, EMPLOYEE_ERRORS.siteNotInScope, 'Esa sede no es de este lugar');
+    }
+
+    const data = provided(input);
+    await this.db.run(async (tx, companyId) => {
+      if (input.siteId) {
+        const site = await tx.site.findFirst({ where: { id: input.siteId, companyId } });
+        if (!site) {
+          fail(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            EMPLOYEE_ERRORS.siteNotConfigured,
+            'La sede aún no tiene ubicación configurada',
+          );
+        }
+      }
+      const before = await tx.employeeProfile.findFirst({ where: { companyId, userId } });
+      await tx.employeeProfile.upsert({
+        where: { companyId_userId: { companyId, userId } },
+        create: { companyId, userId, ...data },
+        update: data,
+      });
+      await this.audit.record(tx, companyId, {
+        action: before ? 'employee.profile.update' : 'employee.profile.create',
+        targetType: 'employee',
+        targetId: userId,
+        ...(before ? { before: snapshot(before) } : {}),
+        after: { ...data },
+      });
+    });
+    return this.get(type, userId);
+  }
+}

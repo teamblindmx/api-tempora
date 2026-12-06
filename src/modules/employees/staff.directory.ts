@@ -1,0 +1,148 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AUTH, type AuthService } from '../../auth/auth.js';
+
+/** Dónde se consulta a las personas: una compañía, un negocio o una sede de Axeda. */
+export interface StaffScope {
+  type: 'company' | 'business' | 'site';
+  id: string;
+}
+
+export interface StaffUser {
+  id: string;
+  name: string;
+  email: string;
+  phoneNumber: string | null;
+  banned: boolean;
+}
+
+export interface StaffAssignment {
+  assignmentId: string;
+  userId: string;
+  scopeType: 'company' | 'business' | 'site';
+  scopeId: string;
+  scopeName: string | null;
+  roleKey: string;
+  roleName: string;
+  expiresAt: Date | null;
+}
+
+export interface StaffQuery {
+  q?: string | undefined;
+  siteId?: string | undefined;
+  limit: number;
+  offset: number;
+}
+
+/**
+ * Qué asignaciones caen "dentro" de cada lugar. Una compañía incluye a quien tiene un rol en ella, en
+ * uno de sus negocios o en una de sus sedes; un negocio, a quien tiene un rol en él o en sus sedes; una
+ * sede, solo a quien tiene un rol en esa sede. Las sedes y negocios dados de baja no cuentan.
+ */
+const SCOPE_PREDICATE: Record<StaffScope['type'], string> = {
+  company: `(a."scopeType" = 'company' AND a."scopeId" = $1)
+    OR (a."scopeType" = 'business' AND a."scopeId" IN
+        (SELECT id FROM "axedaBusiness" WHERE "companyId" = $1 AND "deletedAt" IS NULL))
+    OR (a."scopeType" = 'site' AND a."scopeId" IN
+        (SELECT id FROM "axedaSite" WHERE "companyId" = $1 AND "deletedAt" IS NULL))`,
+  business: `(a."scopeType" = 'business' AND a."scopeId" = $1)
+    OR (a."scopeType" = 'site' AND a."scopeId" IN
+        (SELECT id FROM "axedaSite" WHERE "businessId" = $1 AND "deletedAt" IS NULL))`,
+  site: `a."scopeType" = 'site' AND a."scopeId" = $1`,
+};
+
+/** Asignaciones vigentes (con rol activo) de un lugar. $1 = id del lugar, $2 = ahora. */
+const scopedAssignments = (type: StaffScope['type']) => `WITH scoped AS (
+  SELECT a.id AS "assignmentId", a."userId", a."scopeType", a."scopeId", a."expiresAt",
+         r.key AS "roleKey", r.name AS "roleName",
+         COALESCE(s.name, b.name, c.name) AS "scopeName"
+    FROM "axedaAssignment" a
+    JOIN "axedaRole" r ON r.id = a."roleId"
+    LEFT JOIN "axedaSite" s ON a."scopeType" = 'site' AND s.id = a."scopeId"
+    LEFT JOIN "axedaBusiness" b ON a."scopeType" = 'business' AND b.id = a."scopeId"
+    LEFT JOIN "axedaCompany" c ON a."scopeType" = 'company' AND c.id = a."scopeId"
+   WHERE (a."expiresAt" IS NULL OR a."expiresAt" > $2)
+     AND r.status = 'active'
+     AND (${SCOPE_PREDICATE[type]})
+)`;
+
+/** Escapa los comodines de LIKE para que la búsqueda sea literal. */
+const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/**
+ * Lectura de las personas de Axeda (esquema auth) para el módulo de empleados. Solo lee, con el pool de
+ * Better Auth (tempora_app no ve auth). El permiso sobre el lugar ya lo comprobó PermissionGuard y los
+ * ids del lugar salen del contexto, nunca del cliente; todo va con parámetros.
+ */
+@Injectable()
+export class StaffDirectory {
+  constructor(@Inject(AUTH) private readonly auth: AuthService) {}
+
+  /** Una página de personas del lugar, ordenadas por nombre, y cuántas hay en total. */
+  async page(scope: StaffScope, at: Date, query: StaffQuery): Promise<{ users: StaffUser[]; total: number }> {
+    const params: unknown[] = [scope.id, at];
+    const conds = ['u.id IN (SELECT "userId" FROM scoped)'];
+    if (query.siteId && scope.type !== 'site') {
+      params.push(query.siteId);
+      conds.push(`EXISTS (SELECT 1 FROM scoped x WHERE x."userId" = u.id
+        AND x."scopeType" = 'site' AND x."scopeId" = $${params.length})`);
+    }
+    if (query.q) {
+      params.push(likePattern(query.q));
+      const p = `$${params.length}`;
+      conds.push(
+        `(u.name ILIKE ${p} ESCAPE '\\' OR u.email ILIKE ${p} ESCAPE '\\' OR u."phoneNumber" ILIKE ${p} ESCAPE '\\')`,
+      );
+    }
+    const where = conds.join(' AND ');
+    const cte = scopedAssignments(scope.type);
+    const [rows, count] = await Promise.all([
+      this.auth.pool.query<StaffUser>(
+        `${cte}
+         SELECT u.id, u.name, u.email, u."phoneNumber", COALESCE(u.banned, false) AS banned
+           FROM "user" u WHERE ${where}
+          ORDER BY lower(u.name), u.id
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, query.limit, query.offset],
+      ),
+      this.auth.pool.query<{ total: number }>(
+        `${cte} SELECT COUNT(*)::int AS total FROM "user" u WHERE ${where}`,
+        params,
+      ),
+    ]);
+    return { users: rows.rows, total: count.rows[0]?.total ?? 0 };
+  }
+
+  /** Datos de Axeda de esas personas. */
+  async users(userIds: readonly string[]): Promise<Map<string, StaffUser>> {
+    if (userIds.length === 0) return new Map();
+    const { rows } = await this.auth.pool.query<StaffUser>(
+      `SELECT id, name, email, "phoneNumber", COALESCE(banned, false) AS banned
+         FROM "user" WHERE id = ANY($1)`,
+      [[...new Set(userIds)]],
+    );
+    return new Map(rows.map((u) => [u.id, u]));
+  }
+
+  /** Sus asignaciones vigentes dentro del lugar. Una persona sin ninguna no es "de este lugar". */
+  async assignments(scope: StaffScope, at: Date, userIds: readonly string[]): Promise<StaffAssignment[]> {
+    if (userIds.length === 0) return [];
+    const { rows } = await this.auth.pool.query<StaffAssignment>(
+      `${scopedAssignments(scope.type)}
+       SELECT * FROM scoped WHERE "userId" = ANY($3)
+        ORDER BY "scopeType", "scopeName", "roleKey"`,
+      [scope.id, at, [...new Set(userIds)]],
+    );
+    return rows;
+  }
+
+  /** ¿Es `siteId` una sede (no dada de baja) de este lugar? */
+  async siteInScope(scope: StaffScope, siteId: string): Promise<boolean> {
+    const sql = {
+      company: `SELECT 1 FROM "axedaSite" WHERE id = $2 AND "companyId" = $1 AND "deletedAt" IS NULL`,
+      business: `SELECT 1 FROM "axedaSite" WHERE id = $2 AND "businessId" = $1 AND "deletedAt" IS NULL`,
+      site: `SELECT 1 FROM "axedaSite" WHERE id = $2 AND id = $1 AND "deletedAt" IS NULL`,
+    }[scope.type];
+    const { rowCount } = await this.auth.pool.query(sql, [scope.id, siteId]);
+    return (rowCount ?? 0) > 0;
+  }
+}
