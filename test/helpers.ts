@@ -90,6 +90,9 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
       async sendInvitationEmail(to, url) {
         outbox.set(to, url);
       },
+      async sendPasswordResetEmail(to, url) {
+        outbox.set(to, url);
+      },
     },
     phone: {
       async send(to, message, prefer) {

@@ -38,6 +38,16 @@ export const emailText = {
       html: layout('Confirma tu correo', intro, 'Confirmar correo', url, outro),
     };
   },
+  passwordReset(url: string): Email {
+    const intro = 'Recibimos una solicitud para crear una contraseña nueva en Tempora.';
+    const outro =
+      'El enlace vence en una hora. Si no lo pediste, ignora este correo: tu contraseña no cambia.';
+    return {
+      subject: 'Tempora: crea tu contraseña nueva',
+      text: `${intro} Entra aquí para crearla:\n\n${url}\n\n${outro}\n`,
+      html: layout('Crea tu contraseña nueva', intro, 'Crear contraseña', url, outro),
+    };
+  },
   invitation(url: string): Email {
     const intro = 'Te invitaron a Tempora, el registro de jornada de tu trabajo.';
     const outro = 'Si no esperabas esta invitación, ignora este correo.';

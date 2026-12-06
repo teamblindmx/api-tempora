@@ -6,6 +6,8 @@
 export interface Mailer {
   sendVerificationEmail(to: string, url: string): Promise<void>;
   sendInvitationEmail(to: string, url: string): Promise<void>;
+  /** Enlace para crear una contraseña nueva (recuperar la contraseña). */
+  sendPasswordResetEmail(to: string, url: string): Promise<void>;
 }
 
 /** Un canal de solo texto (SMS). */
@@ -36,6 +38,9 @@ export const consoleMailer: Mailer = {
   },
   async sendInvitationEmail(to, url) {
     console.info(`[correo de desarrollo] Invitación para ${to}: ${url}`);
+  },
+  async sendPasswordResetEmail(to, url) {
+    console.info(`[correo de desarrollo] Recuperar contraseña de ${to}: ${url}`);
   },
 };
 

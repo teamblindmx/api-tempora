@@ -46,6 +46,27 @@ describe('resendMailer', () => {
     expect(body.text).toContain('verify-email?token=t');
   });
 
+  it('la recuperación de contraseña lleva el enlace y avisa que vence en una hora', async () => {
+    const f = fakeFetch(200);
+    await resendMailer({ apiKey: 're_x', from: 'no-responder@tempora.mx', fetch: f }).sendPasswordResetEmail(
+      'ana@example.com',
+      'https://api.tempora.mx/api/auth/reset-password/tok?callbackURL=https%3A%2F%2Fapp.tempora.mx%2Frestablecer',
+    );
+    const body = JSON.parse(f.mock.calls[0]![1]?.body as string);
+    expect(body.subject).toBe('Tempora: crea tu contraseña nueva');
+    expect(body.text).toContain('reset-password/tok');
+    expect(body.text).toContain('vence en una hora');
+  });
+
+  it('no manda nada al correo de relleno de quien entra por teléfono', async () => {
+    const f = fakeFetch(200);
+    await resendMailer({ apiKey: 're_x', from: 'a@tempora.mx', fetch: f }).sendPasswordResetEmail(
+      '5512345678@phone.invalid',
+      link,
+    );
+    expect(f).not.toHaveBeenCalled();
+  });
+
   it('convierte un rechazo de Resend en MailSendError con su tipo, sin el destino', async () => {
     const f = fakeFetch(422, {
       statusCode: 422,

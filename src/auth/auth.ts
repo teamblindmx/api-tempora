@@ -115,6 +115,14 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
         }),
       ),
     ],
+    // Recuperar la contraseña: el enlace de Better Auth lleva a `redirectTo` (una pantalla del frontend
+    // de confianza) con ?token=. Better Auth no revela si el correo existe y revoca las sesiones al
+    // restablecer (preset de Axeda).
+    emailAndPassword: {
+      ...preset.emailAndPassword,
+      sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) =>
+        mailer.sendPasswordResetEmail(user.email, url),
+    },
     emailVerification: {
       sendOnSignUp: true,
       sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) =>
