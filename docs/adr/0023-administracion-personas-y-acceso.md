@@ -1,4 +1,4 @@
-# ADR 0018: Administración, personas y acceso: fases para el gestor
+# ADR 0023: Administración, personas y acceso: fases para el gestor
 
 - Estado: aceptada (fases 1 a 3 implementadas; 4 y 5 pendientes)
 - Fecha: 2026-12-05

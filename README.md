@@ -153,7 +153,7 @@ producción la API no arranca con `console`. Dos correos, en texto y HTML sencil
 verificación de cuenta e invitación (`src/auth/mail/`). A los correos de relleno de quien entra por
 teléfono (`@phone.invalid`) no se manda nada.
 
-### Acceso: registro, entrada y recuperar la contraseña (ADR 0018)
+### Acceso: registro, entrada y recuperar la contraseña (ADR 0023)
 
 Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
 
@@ -177,7 +177,7 @@ Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
 - WhatsApp sustituirá al SMS como canal de códigos cuando Meta apruebe la cuenta; hoy el SMS sale por
   Twilio o consola.
 
-### Personas y sedes (ADR 0018)
+### Personas y sedes (ADR 0023)
 
 Quién es una persona, su rol, las compañías, negocios y sedes y las invitaciones viven en Axeda
 (`/api/auth/axeda/...`). Tempora agrega lo siguiente.
