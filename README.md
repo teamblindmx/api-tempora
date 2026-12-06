@@ -48,14 +48,14 @@ src/
   platform/          GestorGlobal (ADR 0022): contrato firmado, foto de derechos, "Mi suscripción".
   modules/
     sites/           Datos de Tempora de cada sede de Axeda: ubicación y radio.
-    employees/       Perfiles de recursos humanos.
+    employees/       Personas de una compañía, negocio o sede (Axeda) con sus datos de recursos humanos.
     audit/           Auditoría de solo inserción.
     privacy/         Aceptación del aviso de privacidad y el guard que bloquea la jornada sin ella.
     attendance/      Jornada. rules/ son funciones puras, sin Nest ni base de datos.
 prisma/              Esquema y migraciones (las de RLS se escriben a mano).
 docker/postgres/     Roles y base para desarrollo y CI.
 test/                Pruebas de aislamiento contra PostgreSQL.
-docs/adr/            Decisiones (0009 a 0021).
+docs/adr/            Decisiones (0009 a 0023). El 0023 tiene las fases del gestor.
 ```
 
 Compañías, negocios, sedes y usuarios viven en Axeda (esquema `auth`); el frontend los administra con
@@ -153,6 +153,53 @@ producción la API no arranca con `console`. Dos correos, en texto y HTML sencil
 verificación de cuenta e invitación (`src/auth/mail/`). A los correos de relleno de quien entra por
 teléfono (`@phone.invalid`) no se manda nada.
 
+### Acceso: registro, entrada y recuperar la contraseña (ADR 0018)
+
+Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
+
+| Qué                         | Ruta                                                                |
+| --------------------------- | ------------------------------------------------------------------- |
+| Registrarse con correo      | `POST /api/auth/sign-up/email` `{ email, password, name }`          |
+| Entrar con correo           | `POST /api/auth/sign-in/email` `{ email, password }`                |
+| Entrar con teléfono         | `POST /api/auth/phone-number/send-otp` y `.../verify`               |
+| Recuperar la contraseña     | `POST /api/auth/request-password-reset` `{ email, redirectTo }`     |
+| Guardar la contraseña nueva | `POST /api/auth/reset-password` `{ newPassword, token }`            |
+| Quién soy y qué puedo hacer | `GET /api/auth/axeda/me` (con `?scopeType=site&scopeId=` por lugar) |
+
+- La contraseña lleva de 12 a 128 caracteres. Hasta confirmar el correo (enlace que llega al registrarse)
+  no se entra: `EMAIL_NOT_VERIFIED`. Quien solo se registra no tiene permisos en ninguna compañía: un
+  administrador lo invita o lo asigna.
+- Recuperar: el correo lleva a `redirectTo` (debe ser un origen de `TRUSTED_ORIGINS`, si no, 403) con
+  `?token=`. El enlace vence en una hora, sirve una vez, cierra las sesiones y la respuesta es la misma
+  exista o no el correo. A quien entró solo por teléfono (`@phone.invalid`) no se le manda nada.
+- **CORS**: la API contesta con credenciales solo a `TRUSTED_ORIGINS` y `BETTER_AUTH_URL` (preflight
+  incluido). Con proxy a un solo origen no se usa. Un origen ajeno no recibe cabeceras de CORS.
+- WhatsApp sustituirá al SMS como canal de códigos cuando Meta apruebe la cuenta; hoy el SMS sale por
+  Twilio o consola.
+
+### Personas y sedes (ADR 0018)
+
+Quién es una persona, su rol, las compañías, negocios y sedes y las invitaciones viven en Axeda
+(`/api/auth/axeda/...`). Tempora agrega lo siguiente.
+
+| Ruta                                                            | Permiso           | Qué hace                                                                  |
+| --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------- |
+| `GET /companies/:companyId/employees?q=&siteId=&limit=&offset=` | `employee:read`   | Personas de la compañía con rol, lugar y datos de RH (`{ items, total }`) |
+| `GET /businesses/:businessId/employees`                         | `employee:read`   | Lo mismo, del negocio                                                     |
+| `GET /sites/:siteId/employees`                                  | `employee:read`   | Lo mismo, de la sede (el líder ve solo la suya)                           |
+| `GET .../employees/:userId`                                     | `employee:read`   | Una persona (404 si no tiene un rol en ese lugar)                         |
+| `PUT /companies/:companyId/employees/:userId`                   | `employee:manage` | Captura `{ department?, position?, photoUrl?, siteId? }`                  |
+| `PUT /businesses/:businessId/employees/:userId`                 | `employee:manage` | Lo mismo, solo con sedes del negocio                                      |
+
+- En el `PUT`, lo que no se manda se queda igual y `null` lo borra. `photoUrl` debe ser `https`. `siteId`
+  es la sede base: de la compañía (o del negocio) y con ubicación ya configurada. Errores:
+  `TEMPORA_EMPLOYEE_NOT_FOUND`, `TEMPORA_EMPLOYEE_SITE_NOT_IN_SCOPE`, `TEMPORA_EMPLOYEE_SITE_NOT_CONFIGURED`.
+- Alta de una persona: `POST /api/auth/axeda/invitation/create` (correo o teléfono, con rol y sede). Baja:
+  `POST /api/auth/axeda/assignment/revoke`. Ambas pasan por la política de roles de abajo.
+- Sedes: el administrador de compañía o de negocio crea la sede con `POST /api/auth/axeda/site/create` y le
+  pone ubicación, radio y horario con `PUT /sites/:siteId`. El líder no cambia la ubicación de su sede.
+- Cada captura de perfil queda en la bitácora (`GET /companies/:companyId/audit`) con el valor anterior.
+
 ### Jornada: código diario, entrada y salida
 
 | Ruta                                       | Permiso           | Qué hace                                                       |
@@ -205,7 +252,7 @@ teléfono (`@phone.invalid`) no se manda nada.
   registró cada parte, comentarios y motivos de revisión) y "Resumen" (por persona y sede). Rango de
   hasta 62 días. Solo horas, nunca dinero. Cada exportación queda en la auditoría. El líder no
   exporta: `report:export` es de los administradores.
-- Prueba manual en Windows: `scripts/prueba-panel.ps1` (ADR 0013).
+- Las pruebas del panel, el marcado manual y el Excel están en `test/leader.e2e-spec.ts`.
 
 ### Jornada: retardos, justificaciones, horas extra, festivos y aviso de privacidad (ADR 0014)
 

@@ -21,7 +21,8 @@ import { PlatformStore } from './platform/platform-store.js';
 
 /**
  * Compañías y negocios viven en Axeda: el frontend los administra con sus endpoints
- * (/api/auth/axeda/...). Las sedes de Axeda llegan con alpha.2.
+ * (/api/auth/axeda/...), incluidas las sedes y las invitaciones. Tempora agrega sus datos
+ * (ubicación de la sede, personas, jornada) y la bitácora.
  */
 @Module({})
 export class AppModule implements OnApplicationShutdown {
