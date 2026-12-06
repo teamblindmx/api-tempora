@@ -128,7 +128,9 @@ describe('Justificaciones con disputa (regla 12)', () => {
     await as(t, leader()).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(403);
     await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(403);
 
-    const inbox = await as(t, rh).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(200);
+    const inbox = await as(t, rh)
+      .get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`)
+      .expect(200);
     expect(inbox.body.items).toHaveLength(1);
     expect(inbox.body.items[0]).toMatchObject({
       id: anaId,
@@ -153,7 +155,9 @@ describe('Justificaciones con disputa (regla 12)', () => {
     ).toBe(409);
     expect((await act(ana, anaId, 'dispute', { comment: 'Ya la ganamos' })).status).toBe(409);
     expect((await noticesOf('justification-dispute', ana))[0]!.readAt).not.toBeNull();
-    const after = await as(t, rh).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(200);
+    const after = await as(t, rh)
+      .get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`)
+      .expect(200);
     expect(after.body.items).toHaveLength(0);
   });
 
@@ -309,6 +313,35 @@ describe('Cambio de sede (regla 14)', () => {
       reason: 'Otra vez a Monterrey',
     });
     expect(again.body.code).toBe('TEMPORA_NOT_SITE_EMPLOYEE');
+  });
+
+  it('quien solo tiene la sede como base (sin rol en ella) también se cambia: se mueve su sede base', async () => {
+    setNow('2026-12-09T15:00:00Z');
+    const boss = await createUser(t, 'Jefa', { ip: '10.10.0.9' });
+    await t.auth.axeda.assignments.assign(x.owner.actor, {
+      userId: boss.userId,
+      roleId: x.roleId('company-admin'),
+      scope: { type: 'company', id: x.companyA.id },
+    });
+    const profile = `/api/v1/companies/${x.companyA.id}/employees/${boss.userId}`;
+    await as(t, x.adminA).put(profile, { siteId: site() }).expect(200);
+
+    const r = await as(t, x.adminA)
+      .post(path(`/employees/${boss.userId}/transfer`), {
+        toSiteId: x.siteA2.id,
+        reason: 'Pasa a la oficina de Monterrey',
+      })
+      .expect(201);
+    expect(r.body).toMatchObject({
+      userId: boss.userId,
+      fromSiteId: site(),
+      toSiteId: x.siteA2.id,
+      roleKeys: [],
+    });
+    const moved = await as(t, x.adminA).get(profile).expect(200);
+    expect(moved.body.profile.siteId).toBe(x.siteA2.id);
+    // Su rol de compañía sigue igual.
+    expect(moved.body.assignments).toEqual([expect.objectContaining({ roleKey: 'company-admin' })]);
   });
 
   it('con una jornada abierta no se mueve: primero se registra su salida', async () => {

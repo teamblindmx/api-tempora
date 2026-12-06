@@ -42,7 +42,7 @@ const toDto = (t: TransferRow) => ({
 });
 
 /**
- * Cambio de sede (regla 14, ADR 0019): un trabajador pasa de una sede a otra de la misma compañía.
+ * Cambio de sede (regla 14, ADR 0019): una persona pasa de una sede a otra de la misma compañía.
  * Sus roles de la sede de origen se otorgan en la de destino y se quitan en la de origen (en Axeda);
  * las jornadas pasadas se quedan en la sede donde ocurrieron. Queda el historial, la auditoría y un
  * aviso en las dos sedes.
@@ -78,6 +78,14 @@ export class SiteTransferService {
     );
   }
 
+  /** ¿Esa sede es la base de la persona (su perfil de recursos humanos)? */
+  private async hasBaseSite(userId: string, siteId: string): Promise<boolean> {
+    const profile = await this.db.run((tx, companyId) =>
+      tx.employeeProfile.findFirst({ where: { companyId, userId, siteId }, select: { id: true } }),
+    );
+    return profile !== null;
+  }
+
   async transfer(userId: string, input: { toSiteId: string; reason: string }) {
     const { siteId: fromSiteId, actor } = this.context();
     const now = this.clock.now();
@@ -98,7 +106,12 @@ export class SiteTransferService {
       this.invalid('No existe esa sede de destino');
 
     const assignments = await this.people.siteAssignments(userId, fromSiteId, now);
-    if (!assignments.some((a) => !NOT_MOVED.has(a.roleKey))) {
+    // Quien no tiene un rol en la sede (un administrador de la compañía) también está en una: su sede base.
+    // Cambiarlo es cambiar esa sede; no hay roles que mover.
+    if (
+      !assignments.some((a) => !NOT_MOVED.has(a.roleKey)) &&
+      !(await this.hasBaseSite(userId, fromSiteId))
+    ) {
       fail(
         HttpStatus.UNPROCESSABLE_ENTITY,
         ATTENDANCE_ERRORS.notSiteEmployee,
