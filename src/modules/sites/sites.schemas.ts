@@ -54,3 +54,33 @@ export const SiteSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export class SiteDto extends createZodDto(SiteSchema) {}
+
+/** Una sede de Axeda para el gestor: nombre y estado de Axeda, y su configuración de Tempora si ya la tiene. */
+export const SiteOverviewSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  status: z.enum(['active', 'inactive']),
+  businessId: z.string().nullable(),
+  businessName: z.string().nullable(),
+  /** ¿Ya tiene ubicación y horario en Tempora? Sin eso nadie puede marcar ahí. */
+  configured: z.boolean(),
+  settings: z
+    .object({
+      latitude: z.number(),
+      longitude: z.number(),
+      radiusM: z.number().int(),
+      timezone: z.string(),
+      shiftStart: z.string().nullable(),
+      shiftEnd: z.string().nullable(),
+      lateToleranceMin: z.number().int(),
+      restDays: z.array(z.number().int()),
+      updatedAt: z.iso.datetime(),
+    })
+    .nullable(),
+});
+export const SiteOverviewListSchema = z.object({
+  items: z.array(SiteOverviewSchema),
+  total: z.number().int(),
+});
+export class SiteOverviewListDto extends createZodDto(SiteOverviewListSchema) {}
