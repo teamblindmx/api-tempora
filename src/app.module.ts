@@ -15,6 +15,7 @@ import { EmployeesModule } from './modules/employees/employees.module.js';
 import { PrivacyModule } from './modules/privacy/privacy.module.js';
 import { PushModule } from './modules/push/push.module.js';
 import { PUSH_SENDER, type PushSender, pushFromConfig } from './modules/push/push.sender.js';
+import { RolesModule } from './modules/roles/roles.module.js';
 import { SitesModule } from './modules/sites/sites.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { PlatformStore } from './platform/platform-store.js';
@@ -40,6 +41,7 @@ export class AppModule implements OnApplicationShutdown {
         AuditModule,
         SitesModule,
         EmployeesModule,
+        RolesModule,
         PrivacyModule,
         PushModule,
         AttendanceModule,
