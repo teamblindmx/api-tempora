@@ -2,8 +2,8 @@ import type { NextFunction, Request, Response } from 'express';
 
 /** Métodos que usa la API. */
 const METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
-/** Cabeceras que el frontend necesita leer: el tiempo de espera de un 429 y el nombre del Excel. */
-const EXPOSED = 'x-retry-after, retry-after, content-disposition';
+/** Cabeceras que el frontend necesita leer: el tiempo de espera de un 429, el nombre del Excel y el id de la petición. */
+const EXPOSED = 'x-retry-after, retry-after, content-disposition, x-request-id';
 /** Cuánto puede recordar el navegador una respuesta de preflight, en segundos. */
 const MAX_AGE_S = 600;
 

@@ -1,5 +1,6 @@
-import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AUTH, type AuthService } from '../auth/auth.js';
 import { Public } from '../auth/require-permission.decorator.js';
 import type { BasePrisma } from '../database/prisma-client.js';
@@ -49,13 +50,14 @@ export class HealthController {
   @Public()
   @ApiOkResponse({ description: 'Lista para recibir tráfico: las dos conexiones a la base responden' })
   @ApiServiceUnavailableResponse({ description: 'Alguna conexión a la base no responde' })
-  async ready() {
+  async ready(@Res({ passthrough: true }) res: Response) {
     const [database, auth] = await Promise.all([
       check(() => this.prisma.$queryRaw`SELECT 1`),
       check(() => this.auth.pool.query('SELECT 1')),
     ]);
     const body = { status: database === 'ok' && auth === 'ok' ? 'ok' : 'unavailable', database, auth };
-    if (body.status !== 'ok') throw new ServiceUnavailableException(body);
+    // El estado es la respuesta (no un error): el balanceador solo mira el código.
+    if (body.status !== 'ok') res.status(HttpStatus.SERVICE_UNAVAILABLE);
     return body;
   }
 }

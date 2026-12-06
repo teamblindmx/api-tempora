@@ -62,6 +62,59 @@ describe('Arranque y rutas', () => {
   });
 });
 
+describe('Formato de errores', () => {
+  it('toda respuesta lleva X-Request-Id, y se respeta uno válido del proxy', async () => {
+    const own = await request(t.server).get('/health').set('X-Request-Id', 'proxy-req-0001');
+    expect(own.headers['x-request-id']).toBe('proxy-req-0001');
+    const fresh = await request(t.server).get('/health').set('X-Request-Id', 'corto');
+    expect(fresh.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('un 404 sale como problem+json con código y requestId', async () => {
+    const r = await request(t.server).get('/no-existe');
+    expect(r.status).toBe(404);
+    expect(r.headers['content-type']).toMatch(/application\/problem\+json/);
+    expect(r.body).toMatchObject({ type: 'about:blank', status: 404, code: 'TEMPORA_NOT_FOUND' });
+    expect(r.body.requestId).toBe(r.headers['x-request-id']);
+  });
+
+  it('sin sesión: 401 con código y texto en español', async () => {
+    const r = await request(t.server).get(`/sites/${x.siteA1.id}`);
+    expect(r.status).toBe(401);
+    expect(r.body).toMatchObject({
+      code: 'TEMPORA_UNAUTHENTICATED',
+      message: 'Inicia sesión para continuar.',
+    });
+  });
+
+  it('un cuerpo inválido da 400 con la lista de errores por campo', async () => {
+    const r = await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, { latitude: 200 });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ code: 'TEMPORA_VALIDATION', status: 400 });
+    expect(Array.isArray(r.body.errors)).toBe(true);
+  });
+
+  it('un error de negocio conserva su código estable', async () => {
+    const r = await as(t, x.adminA).get(
+      `/sites/${x.siteA1.id}/attendance/export/pdf?from=2026-02-10&to=2026-01-01`,
+    );
+    expect(r.status).toBe(422);
+    expect(r.body.code).toBe('TEMPORA_RANGE_INVALID');
+  });
+
+  it('un JSON roto da 400 como problem+json, no una página de error', async () => {
+    const r = await request(t.server)
+      .put(`/sites/${x.siteA1.id}`)
+      .set('Cookie', x.adminA.cookie)
+      .set('Origin', FRONTEND)
+      .set('Content-Type', 'application/json')
+      .send('{"latitude": ');
+    expect(r.status).toBe(400);
+    expect(r.headers['content-type']).toMatch(/application\/problem\+json/);
+    expect(r.body.code).toMatch(/^TEMPORA_/);
+  });
+});
+
 describe('Autenticación', () => {
   it('sin sesión: 401', async () => {
     await request(t.server).get(`/companies/${x.companyA.id}/sites`).expect(401);

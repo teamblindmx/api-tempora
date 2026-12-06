@@ -9,6 +9,7 @@ import { createAuth, type Messaging } from './auth/auth.js';
 import { BODY_LIMIT_BYTES, bodyLimit } from './common/body-limit.js';
 import { clientIpMiddleware } from './common/client-ip.js';
 import { corsMiddleware, trustedOrigins } from './common/cors.js';
+import { requestIdMiddleware } from './common/request-id.js';
 import type { AppConfig } from './config/config.js';
 
 export const AUTH_BASE_PATH = '/api/auth';
@@ -29,6 +30,8 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   express.disable('x-powered-by');
   // La IP del cliente sale del socket o, si hay proxies de confianza, de X-Forwarded-For (ADR 0016).
   express.set('trust proxy', config.TRUST_PROXY);
+  // Identificador de petición: primero, para que lo lleven también las respuestas de CORS y de Better Auth.
+  express.use(requestIdMiddleware);
   // CORS con credenciales solo para los orígenes de confianza; va primero para contestar el preflight.
   express.use(corsMiddleware(trustedOrigins([...config.TRUSTED_ORIGINS, config.BETTER_AUTH_URL])));
   express.use(clientIpMiddleware);

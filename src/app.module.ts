@@ -1,5 +1,5 @@
 import { type DynamicModule, Module, type OnApplicationShutdown, Inject } from '@nestjs/common';
-import { APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { ClsModule } from 'nestjs-cls';
 import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod';
 import { APP_INTERCEPTOR } from '@nestjs/core';
@@ -7,6 +7,7 @@ import { AUTH, type AuthService } from './auth/auth.js';
 import { AuthModule } from './auth/auth.module.js';
 import { APP_CONFIG, type AppConfig } from './config/config.js';
 import { Clock } from './common/clock.js';
+import { ProblemFilter } from './common/problem.filter.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
@@ -58,6 +59,8 @@ export class AppModule implements OnApplicationShutdown {
         // Notificaciones push (ADR 0021): Web Push en producción, consola en desarrollo.
         { provide: PUSH_SENDER, useValue: push ?? pushFromConfig(config) },
         { provide: APP_PIPE, useClass: ZodValidationPipe },
+        // Errores: un solo formato (problem+json) con código y requestId.
+        { provide: APP_FILTER, useClass: ProblemFilter },
         { provide: APP_INTERCEPTOR, useClass: ZodSerializerInterceptor },
       ],
       exports: [APP_CONFIG, AUTH, Clock, PUSH_SENDER, PlatformStore],
