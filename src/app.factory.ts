@@ -6,6 +6,7 @@ import { toNodeHandler } from 'better-auth/node';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { AppModule } from './app.module.js';
 import { createAuth, type Messaging } from './auth/auth.js';
+import { BODY_LIMIT_BYTES, bodyLimit } from './common/body-limit.js';
 import { clientIpMiddleware } from './common/client-ip.js';
 import { corsMiddleware, trustedOrigins } from './common/cors.js';
 import type { AppConfig } from './config/config.js';
@@ -31,8 +32,9 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   // CORS con credenciales solo para los orígenes de confianza; va primero para contestar el preflight.
   express.use(corsMiddleware(trustedOrigins([...config.TRUSTED_ORIGINS, config.BETTER_AUTH_URL])));
   express.use(clientIpMiddleware);
-  express.all(`${AUTH_BASE_PATH}/{*any}`, toNodeHandler(auth.auth));
-  app.useBodyParser('json', { limit: '100kb' });
+  // Better Auth lee el cuerpo crudo: sin este tope no tendría el de 100 kB del resto de la API.
+  express.all(`${AUTH_BASE_PATH}/{*any}`, bodyLimit(), toNodeHandler(auth.auth));
+  app.useBodyParser('json', { limit: BODY_LIMIT_BYTES });
   app.enableShutdownHooks();
 
   const openapi = cleanupOpenApiDoc(

@@ -48,6 +48,18 @@ describe('Arranque y rutas', () => {
   it('Better Auth y Axeda responden en /api/auth', async () => {
     await as(t, x.adminA).get('/api/auth/axeda/me').expect(200);
   });
+
+  it('un cuerpo de más de 100 kB en /api/auth se rechaza con 413 antes de leerlo', async () => {
+    const big = { email: 'a@example.com', password: 'x'.repeat(200 * 1024) };
+    const r = await request(t.server).post('/api/auth/sign-in/email').send(big);
+    expect(r.status).toBe(413);
+    expect(r.body).toMatchObject({ code: 'TEMPORA_BODY_TOO_LARGE' });
+    // Uno normal sigue llegando a Better Auth (credenciales malas: 401, no 413).
+    const ok = await request(t.server)
+      .post('/api/auth/sign-in/email')
+      .send({ email: 'nadie@example.com', password: 'incorrecta-123' });
+    expect(ok.status).not.toBe(413);
+  });
 });
 
 describe('Autenticación', () => {
