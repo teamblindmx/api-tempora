@@ -61,7 +61,23 @@ docs/adr/            Decisiones (0009 a 0023). El 0023 tiene las fases del gesto
 Compañías, negocios, sedes y usuarios viven en Axeda (esquema `auth`); el frontend los administra con
 los endpoints de Axeda (`/api/auth/axeda/...`). Tempora guarda sus identificadores como texto, sin
 claves foráneas entre esquemas. Una sede se crea en Axeda (`/axeda/site/create`) y luego se le pone
-ubicación y radio con `PUT /sites/:siteId`.
+ubicación y radio con `PUT /api/v1/sites/:siteId`.
+
+### Rutas, errores y peticiones
+
+- **Prefijo.** Las rutas de Tempora cuelgan de `/api/v1` (`GET /api/v1/sites/:siteId`). Por eso las que se
+  citan en este documento sin el prefijo (`/sites/...`, `/companies/...`) se piden con él. Better Auth y
+  Axeda siguen en `/api/auth`, así que un proxy solo reenvía `/api`. Fuera del prefijo quedan `/health`
+  (lo consulta el balanceador) y `/internal/gg/v1` (contrato fijo de GestorGlobal, ADR 0022).
+- **Errores.** Toda respuesta de error es `application/problem+json` (RFC 9457) con `type`, `title`,
+  `status`, `detail`, un `code` estable (`TEMPORA_*`), `message` (igual que `detail`, para quien ya lo
+  lee), `requestId` y, si falla la validación, `errors` por campo. Un 5xx nunca muestra detalles internos.
+- **`X-Request-Id`.** Cada respuesta lo trae (el que mande un proxy, si es seguro, o uno nuevo) y queda en
+  el `requestId` del error: sirve para encontrar la petición en los registros.
+- **Cuerpos.** Hasta 100 kB, también en `/api/auth` (413 si es más grande; 411 si no declara su tamaño).
+- **Listas acotadas.** Las colas de revisión, justificaciones y disputas devuelven hasta 500 filas y
+  `hasMore: true` si hay más (acota con `from`, `to` o `status`). Una exportación de más de 100 000
+  jornadas da 422 `TEMPORA_EXPORT_TOO_LARGE` en lugar de un archivo incompleto.
 
 ### Base de datos: tres roles
 
