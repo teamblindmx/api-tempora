@@ -204,7 +204,7 @@ Quién es una persona, su rol, las compañías, negocios y sedes y las invitacio
 
 | Ruta                                                            | Permiso           | Qué hace                                                                     |
 | --------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------- |
-| `GET /companies/:companyId/employees?q=&siteId=&role=&status=&sort=&limit=&offset=` | `employee:read` | Personas de la compañía con rol, lugar y datos de RH (`{ items, total }`); `role`: clave del rol, `status`: `active` o `banned`, `sort`: `name`, `-name` o `recent` |
+| `GET /companies/:companyId/employees?q=&siteId=&role=&status=&sort=&limit=&offset=` | `employee:read` | Personas de la compañía con rol, lugar y datos de RH (`{ items, total }`); `role`: clave del rol, `status`: `active`, `banned` o `unverified` (con correo o celular sin confirmar), `sort`: `name`, `-name` o `recent` |
 | `GET /businesses/:businessId/employees`                         | `employee:read`   | Lo mismo, del negocio                                                        |
 | `GET /sites/:siteId/employees`                                  | `employee:read`   | Lo mismo, de la sede (el líder ve solo la suya)                              |
 | `GET .../employees/:userId`                                     | `employee:read`   | Una persona (404 si no tiene un rol en ese lugar)                            |

@@ -13,6 +13,8 @@ export interface StaffUser {
   email: string;
   phoneNumber: string | null;
   banned: boolean;
+  emailVerified: boolean;
+  phoneNumberVerified: boolean;
 }
 
 export interface StaffAssignment {
@@ -33,7 +35,7 @@ export interface StaffQuery {
   siteId?: string | undefined;
   /** Clave del rol (worker, leader…). */
   role?: string | undefined;
-  status?: 'active' | 'banned' | undefined;
+  status?: 'active' | 'banned' | 'unverified' | undefined;
   sort?: StaffSort | undefined;
   limit: number;
   offset: number;
@@ -55,6 +57,14 @@ const SCOPE_PREDICATE: Record<StaffScope['type'], string> = {
         (SELECT id FROM "axedaSite" WHERE "businessId" = $1 AND "deletedAt" IS NULL))`,
   site: `a."scopeType" = 'site' AND a."scopeId" = $1`,
 };
+
+/**
+ * Cuenta que puede entrar pero con un contacto sin verificar: un correo real (no el de relleno de quien entra
+ * solo con teléfono) o un celular que aún no confirmó. Las bloqueadas no cuentan: ya no pueden entrar.
+ */
+const UNVERIFIED = `(COALESCE(u.banned, false) = false AND (
+    (u.email NOT LIKE '%@phone.invalid' AND NOT u."emailVerified")
+    OR (u."phoneNumber" IS NOT NULL AND NOT COALESCE(u."phoneNumberVerified", false))))`;
 
 /** Asignaciones vigentes (con rol activo) de un lugar. $1 = id del lugar, $2 = ahora. */
 const scopedAssignments = (type: StaffScope['type']) => `WITH scoped AS (
@@ -108,7 +118,8 @@ export class StaffDirectory {
     if (onAssignment.length > 0) {
       conds.push(`EXISTS (SELECT 1 FROM scoped x WHERE x."userId" = u.id AND ${onAssignment.join(' AND ')})`);
     }
-    if (query.status)
+    if (query.status === 'unverified') conds.push(UNVERIFIED);
+    else if (query.status)
       conds.push(`COALESCE(u.banned, false) = ${query.status === 'banned' ? 'true' : 'false'}`);
     if (query.q) {
       params.push(likePattern(query.q));
@@ -122,7 +133,8 @@ export class StaffDirectory {
     const [rows, count] = await Promise.all([
       this.auth.pool.query<StaffUser>(
         `${cte}
-         SELECT u.id, u.name, u.email, u."phoneNumber", COALESCE(u.banned, false) AS banned
+         SELECT u.id, u.name, u.email, u."phoneNumber", COALESCE(u.banned, false) AS banned,
+                u."emailVerified", COALESCE(u."phoneNumberVerified", false) AS "phoneNumberVerified"
            FROM "user" u WHERE ${where}
           ORDER BY ${ORDER_BY[query.sort ?? 'name']}
           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -140,7 +152,8 @@ export class StaffDirectory {
   async users(userIds: readonly string[]): Promise<Map<string, StaffUser>> {
     if (userIds.length === 0) return new Map();
     const { rows } = await this.auth.pool.query<StaffUser>(
-      `SELECT id, name, email, "phoneNumber", COALESCE(banned, false) AS banned
+      `SELECT id, name, email, "phoneNumber", COALESCE(banned, false) AS banned,
+              "emailVerified", COALESCE("phoneNumberVerified", false) AS "phoneNumberVerified"
          FROM "user" WHERE id = ANY($1)`,
       [[...new Set(userIds)]],
     );

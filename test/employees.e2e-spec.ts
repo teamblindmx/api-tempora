@@ -107,6 +107,38 @@ describe('Lista de personas', () => {
     expect(none.body).toMatchObject({ items: [], total: 0 });
   });
 
+  it('filtra por cuentas sin verificar y dice qué falta de cada una', async () => {
+    const base = `/api/v1/companies/${x.companyA.id}/employees`;
+    const id = x.workerA1.userId;
+    const before = await t.auth.pool.query<{ ev: boolean; pv: boolean | null }>(
+      'SELECT "emailVerified" AS ev, "phoneNumberVerified" AS pv FROM "user" WHERE id = $1',
+      [id],
+    );
+    await t.auth.pool.query(
+      'UPDATE "user" SET "emailVerified" = false, "phoneNumberVerified" = false WHERE id = $1',
+      [id],
+    );
+    try {
+      const res = await as(t, x.adminA).get(`${base}?status=unverified`).expect(200);
+      const person = (
+        res.body as { items: { userId: string; email: string | null; emailVerified: boolean }[] }
+      ).items.find((p) => p.userId === id);
+      expect(person).toBeDefined();
+      expect(person?.emailVerified).toBe(false);
+      // Con la cuenta bloqueada ya no cuenta: no puede entrar.
+      await t.auth.pool.query('UPDATE "user" SET banned = true WHERE id = $1', [id]);
+      const blocked = await as(t, x.adminA).get(`${base}?status=unverified`).expect(200);
+      expect(ids(blocked.body)).not.toContain(id);
+    } finally {
+      await t.auth.pool.query(
+        'UPDATE "user" SET banned = false, "emailVerified" = $2, "phoneNumberVerified" = $3 WHERE id = $1',
+        [id, before.rows[0]?.ev ?? false, before.rows[0]?.pv ?? null],
+      );
+    }
+    const clean = await as(t, x.adminA).get(`${base}?status=unverified`).expect(200);
+    expect(ids(clean.body)).not.toContain(id);
+  });
+
   it('filtra por estado: quien puede entrar o quien tiene la cuenta bloqueada', async () => {
     const base = `/api/v1/companies/${x.companyA.id}/employees`;
     await t.auth.pool.query('UPDATE "user" SET banned = true WHERE id = $1', [x.workerA1.userId]);

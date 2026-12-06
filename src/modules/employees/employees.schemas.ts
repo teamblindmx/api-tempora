@@ -36,6 +36,10 @@ export const EmployeeSchema = z.object({
   phoneNumber: z.string().nullable(),
   /** Bloqueada en Axeda: no puede entrar. */
   banned: z.boolean(),
+  /** Ya confirmó su correo (sin sentido si solo entra por teléfono: ahí `email` es null). */
+  emailVerified: z.boolean(),
+  /** Ya confirmó su celular. */
+  phoneNumberVerified: z.boolean(),
   /** Sus asignaciones vigentes dentro del lugar que se consulta. */
   assignments: z.array(EmployeeAssignmentSchema),
   /** Null mientras nadie capture sus datos de recursos humanos. */
@@ -58,8 +62,11 @@ export const EmployeeListQuerySchema = z.object({
   siteId: z.string().min(1).max(128).optional(),
   /** Solo quienes tienen ese rol (su clave: worker, leader…) en el lugar; con `siteId`, ese rol en esa sede. */
   role: z.string().min(1).max(64).optional(),
-  /** Solo quienes pueden entrar (`active`) o tienen la cuenta bloqueada (`banned`). */
-  status: z.enum(['active', 'banned']).optional(),
+  /**
+   * Solo quienes pueden entrar (`active`), tienen la cuenta bloqueada (`banned`) o pueden entrar pero aún no
+   * confirman su correo o su celular (`unverified`).
+   */
+  status: z.enum(['active', 'banned', 'unverified']).optional(),
   /** `name`: A–Z (por defecto), `-name`: Z–A, `recent`: los últimos en registrarse primero. */
   sort: z.enum(['name', '-name', 'recent']).default('name'),
   limit: z.coerce.number().int().min(1).max(200).default(50),

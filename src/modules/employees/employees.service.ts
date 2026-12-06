@@ -121,6 +121,8 @@ export class EmployeesService {
       email: u.email.endsWith('@phone.invalid') ? null : u.email,
       phoneNumber: u.phoneNumber,
       banned: u.banned,
+      emailVerified: u.emailVerified,
+      phoneNumberVerified: u.phoneNumberVerified,
       assignments: assignments.filter((a) => a.userId === u.id).map(toAssignment),
       profile: toProfile(profiles.get(u.id)),
     }));
