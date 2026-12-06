@@ -385,19 +385,20 @@ Quién es una persona, su rol, las compañías, negocios y sedes y las invitacio
 
 ### Jornada: disputas con RH, cambio de sede y encargado (ADR 0019)
 
-| Ruta                                                  | Permiso                   | Qué hace                                                                  |
-| ----------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------- |
-| `POST /sites/:siteId/justifications/for-worker`       | `justification:resolve`   | El líder justifica por un trabajador `{ userId, workDate, kind, reason }` |
-| `POST /sites/:siteId/justifications/:id/confirm`      | `justification:write`     | El trabajador confirma la que escribió su líder (queda aprobada)          |
-| `POST /sites/:siteId/justifications/:id/dispute`      | `justification:write`     | El trabajador la lleva a RH `{ comment }` (un rechazo, o la del líder)    |
-| `POST /sites/:siteId/justifications/:id/arbitrate`    | `justification:arbitrate` | RH decide `{ decision, comment }`; es final                               |
-| `GET /companies/:companyId/justifications/disputed`   | `justification:arbitrate` | Bandeja de RH de la compañía                                              |
-| `GET /businesses/:businessId/justifications/disputed` | `justification:arbitrate` | Bandeja de RH del negocio                                                 |
-| `POST /sites/:siteId/employees/:userId/transfer`      | `employee:manage`         | Cambia de sede `{ toSiteId, reason }` (permiso en las dos sedes)          |
-| `GET /sites/:siteId/transfers`                        | `employee:read`           | Quién llegó y quién se fue de la sede                                     |
-| `POST /sites/:siteId/acting-leaders`                  | `acting-leader:designate` | Designa encargado `{ userId, until?, reason }`                            |
-| `POST /sites/:siteId/acting-leaders/:id/revoke`       | `acting-leader:designate` | Lo revoca antes de que venza `{ reason }`                                 |
-| `GET /sites/:siteId/acting-leaders`                   | `attendance:read`         | El vigente y los de los últimos 30 días                                   |
+| Ruta                                                       | Permiso                   | Qué hace                                                                                              |
+| ---------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `POST /sites/:siteId/justifications/for-worker`            | `justification:resolve`   | El líder justifica por un trabajador `{ userId, workDate, kind, reason }`                             |
+| `POST /sites/:siteId/justifications/:id/confirm`           | `justification:write`     | El trabajador confirma la que escribió su líder (queda aprobada)                                      |
+| `POST /sites/:siteId/justifications/:id/dispute`           | `justification:write`     | El trabajador la lleva a RH `{ comment }` (un rechazo, o la del líder)                                |
+| `POST /sites/:siteId/justifications/:id/arbitrate`         | `justification:arbitrate` | RH decide `{ decision, comment }`; es final                                                           |
+| `GET /companies/:companyId/justifications/disputed`        | `justification:arbitrate` | Bandeja de RH de la compañía                                                                          |
+| `GET /businesses/:businessId/justifications/disputed`      | `justification:arbitrate` | Bandeja de RH del negocio                                                                             |
+| `POST /sites/:siteId/employees/:userId/transfer`           | `employee:manage`         | Cambia de sede `{ toSiteId, reason }` (permiso en las dos sedes)                                      |
+| `GET .../employees/:userId/transfers` (compañía o negocio) | `employee:read`           | Los cambios de sede de la persona, los más recientes primero (en un negocio, los que tocan sus sedes) |
+| `GET /sites/:siteId/transfers?userId=`                     | `employee:read`           | Quién llegó y quién se fue de la sede                                                                 |
+| `POST /sites/:siteId/acting-leaders`                       | `acting-leader:designate` | Designa encargado `{ userId, until?, reason }`                                                        |
+| `POST /sites/:siteId/acting-leaders/:id/revoke`            | `acting-leader:designate` | Lo revoca antes de que venza `{ reason }`                                                             |
+| `GET /sites/:siteId/acting-leaders`                        | `attendance:read`         | El vigente y los de los últimos 30 días                                                               |
 
 - **Disputa** (regla 12): el trabajador disputa un rechazo, o lo que escribió su líder, hasta 7 días
   después. Queda `disputed`, los líderes reciben el aviso `justification-dispute` y decide RH (rol

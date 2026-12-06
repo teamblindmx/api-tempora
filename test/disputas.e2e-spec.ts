@@ -307,6 +307,21 @@ describe('Cambio de sede (regla 14)', () => {
       site(),
       x.siteA2.id,
     ]);
+    // El historial se filtra por persona, y la ficha lo ve desde la compañía.
+    const only = await as(t, leader())
+      .get(path(`/transfers?userId=${mover.userId}`))
+      .expect(200);
+    expect(only.body.items.map((i: { id: string }) => i.id)).toEqual([r.body.id]);
+    const nobodyElse = await as(t, leader()).get(path('/transfers?userId=nadie')).expect(200);
+    expect(nobodyElse.body.items).toEqual([]);
+    const ofPerson = await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/employees/${mover.userId}/transfers`)
+      .expect(200);
+    expect(ofPerson.body.items).toHaveLength(1);
+    expect(ofPerson.body.items[0]).toMatchObject({ id: r.body.id, toSiteName: 'Monterrey' });
+    await as(t, x.adminB)
+      .get(`/api/v1/companies/${x.companyA.id}/employees/${mover.userId}/transfers`)
+      .expect(403);
     // Ya no está en la sede de origen.
     const again = await as(t, x.adminA).post(path(`/employees/${mover.userId}/transfer`), {
       toSiteId: x.siteA2.id,

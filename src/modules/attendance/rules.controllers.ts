@@ -29,6 +29,7 @@ import {
   RevokeActingLeaderDto,
   SiteTransferDto,
   SiteTransferListDto,
+  SiteTransferQueryDto,
   TransferEmployeeDto,
   DisputeJustificationDto,
   DisputedListDto,
@@ -354,12 +355,33 @@ class SiteTransferController {
     return this.transfers.transfer(userId, body);
   }
 
-  /** Quién llegó y quién se fue de esta sede. */
+  /** Quién llegó y quién se fue de esta sede; con `?userId=`, solo los cambios de esa persona. */
   @Get('transfers')
   @RequirePermission(PERMISSIONS.employeeRead, { site: 'siteId' })
   @ZodResponse({ type: SiteTransferListDto })
-  history(@Param('siteId') _siteId: string) {
-    return this.transfers.history();
+  history(@Param('siteId') _siteId: string, @Query() query: SiteTransferQueryDto) {
+    return this.transfers.history(query.userId);
+  }
+}
+
+/** Los cambios de sede de una persona, vistos desde la compañía o el negocio (la ficha de la persona). */
+@ApiTags('empleados')
+@Controller()
+class EmployeeTransferController {
+  constructor(private readonly transfers: SiteTransferService) {}
+
+  @Get('companies/:companyId/employees/:userId/transfers')
+  @RequirePermission(PERMISSIONS.employeeRead, { company: 'companyId' })
+  @ZodResponse({ type: SiteTransferListDto })
+  forCompany(@Param('companyId') _companyId: string, @Param('userId') userId: string) {
+    return this.transfers.historyOfPerson(userId);
+  }
+
+  @Get('businesses/:businessId/employees/:userId/transfers')
+  @RequirePermission(PERMISSIONS.employeeRead, { business: 'businessId' })
+  @ZodResponse({ type: SiteTransferListDto })
+  forBusiness(@Param('businessId') _businessId: string, @Param('userId') userId: string) {
+    return this.transfers.historyOfPerson(userId);
   }
 }
 
@@ -494,6 +516,7 @@ export const RULES_CONTROLLERS = [
   SettingsController,
   CommissionController,
   SiteTransferController,
+  EmployeeTransferController,
   ActingLeaderController,
   CrewController,
 ];

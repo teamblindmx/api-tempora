@@ -806,6 +806,11 @@ export class TransferEmployeeDto extends createZodDto(
   }),
 ) {}
 
+/** Filtro del historial de cambios de sede. */
+export class SiteTransferQueryDto extends createZodDto(
+  z.object({ userId: z.string().min(1).max(128).optional() }),
+) {}
+
 export class SiteTransferListDto extends createZodDto(
   z.object({
     items: z.array(

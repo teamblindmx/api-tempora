@@ -229,16 +229,46 @@ export class SiteTransferService {
     });
   }
 
-  /** Historial de cambios de la sede (entradas y salidas), los más recientes primero. */
-  async history() {
+  /** Historial de cambios de la sede (entradas y salidas), los más recientes primero; con `userId`, solo de esa persona. */
+  async history(userId?: string) {
     const { siteId } = this.context();
     const rows = await this.db.run((tx, companyId) =>
       tx.siteTransfer.findMany({
-        where: { companyId, OR: [{ fromSiteId: siteId }, { toSiteId: siteId }] },
+        where: {
+          companyId,
+          OR: [{ fromSiteId: siteId }, { toSiteId: siteId }],
+          ...(userId ? { userId } : {}),
+        },
         orderBy: { movedAt: 'desc' },
         take: 500,
       }),
     );
+    return this.withNames(rows);
+  }
+
+  /**
+   * Todos los cambios de sede de una persona dentro de la compañía o el negocio de la ruta, los más recientes
+   * primero. En un negocio solo cuentan los cambios que tocan una de sus sedes.
+   */
+  async historyOfPerson(userId: string) {
+    const businessId = this.cls.get('businessId');
+    const all = await this.db.run((tx, companyId) =>
+      tx.siteTransfer.findMany({
+        where: { companyId, userId },
+        orderBy: { movedAt: 'desc' },
+        take: 200,
+      }),
+    );
+    if (!businessId) return this.withNames(all);
+    const { rows: sites } = await this.auth.pool.query<{ id: string }>(
+      `SELECT id FROM "axedaSite" WHERE "businessId" = $1 AND "deletedAt" IS NULL`,
+      [businessId],
+    );
+    const own = new Set(sites.map((r) => r.id));
+    return this.withNames(all.filter((r) => own.has(r.fromSiteId) || own.has(r.toSiteId)));
+  }
+
+  private async withNames(rows: readonly TransferRow[]) {
     const [people, sites] = await Promise.all([
       this.people.people(rows.map((r) => r.userId)),
       this.people.siteNames(rows.flatMap((r) => [r.fromSiteId, r.toSiteId])),
