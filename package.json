@@ -21,6 +21,7 @@
     "db:migrate": "prisma migrate deploy && tsx scripts/migrate-auth.ts",
     "db:migrate:prod": "prisma migrate deploy && node dist/src/cli/migrate-auth.js",
     "db:migrate:dev": "prisma migrate dev",
+    "dev:seed": "tsc -p tsconfig.build.json --outDir dist-cli && node dist-cli/src/cli/dev-seed.js",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "pilot:setup": "tsc -p tsconfig.build.json --outDir dist-cli && node dist-cli/src/cli/pilot-setup.js",
     "test": "vitest run",

@@ -19,6 +19,9 @@ npm run start:dev
 - Autenticación (Better Auth y endpoints de Axeda): `/api/auth/...`
 - Los correos (verificación, invitaciones) y los SMS (códigos, invitaciones) se imprimen en la consola
   en desarrollo.
+- Datos para trabajar el frontend: `npm run dev:seed` crea la compañía `acme-dev` con dos sedes y una cuenta por rol
+  (`owner`, `admin`, `negocio`, `rh`, `lider`, `trabajador`, `trabajador2` @dev.tempora.test; la contraseña está en
+  `src/cli/dev-seed.ts`). Se puede repetir y se niega a correr en producción.
 - Primer dueño de la plataforma: regístrate y luego `npm run bootstrap:admin -- tu@correo.com`.
 
 Sin Docker: corre `docker/postgres/01-roles.sql` y `02-database.sql` con `psql` como superusuario.
@@ -34,6 +37,7 @@ Sin Docker: corre `docker/postgres/01-roles.sql` y `02-database.sql` con `psql` 
 | `npm run lint` / `npm run typecheck` / `npm run format` | oxlint, tipos y Prettier                                                      |
 | `npm run db:migrate:dev -- --name x --create-only`      | Nueva migración de Prisma                                                     |
 | `npm run db:migrate`                                    | Aplica migraciones de app y auth                                              |
+| `npm run dev:seed`                                      | Datos de desarrollo: compañía, dos sedes y una cuenta por rol (ver abajo)     |
 | `npm run pilot:setup -- piloto.json`                    | Da de alta la compañía, sede y personas del piloto (ver abajo)                |
 | `docker build -t tempora-api .`                         | Imagen de producción (ver `docs/runbooks/produccion.md`)                      |
 
