@@ -187,10 +187,39 @@ const planLimitError = (limit: string) =>
     details: { limit },
   });
 
+/** Rutas de Axeda que cambian un negocio o una sede que ya existe: la compañía sale de su `id`. */
+const TENANT_CHANGE_ROUTES: Record<string, '"axedaSite"' | '"axedaBusiness"'> = {
+  '/axeda/site/update': '"axedaSite"',
+  '/axeda/site/set-status': '"axedaSite"',
+  '/axeda/site/delete': '"axedaSite"',
+  '/axeda/site/restore': '"axedaSite"',
+  '/axeda/business/update': '"axedaBusiness"',
+  '/axeda/business/set-status': '"axedaBusiness"',
+  '/axeda/business/delete': '"axedaBusiness"',
+  '/axeda/business/restore': '"axedaBusiness"',
+};
+
+/** La compañía de la que cuelga lo que la petición crea o cambia; undefined si no aplica o no existe. */
+async function companyOfRequest(pool: pg.Pool, path: string, body: unknown) {
+  if (path === '/axeda/site/create' || path === '/axeda/business/create') {
+    const companyId = field(body, 'companyId');
+    return typeof companyId === 'string' ? companyId : undefined; // Axeda valida el cuerpo.
+  }
+  const table = Object.hasOwn(TENANT_CHANGE_ROUTES, path) ? TENANT_CHANGE_ROUTES[path] : undefined;
+  const id = field(body, 'id');
+  if (!table || typeof id !== 'string') return undefined;
+  // Incluye los borrados: restaurar parte de uno.
+  const { rows } = await pool.query<{ companyId: string }>(`SELECT "companyId" FROM ${table} WHERE id = $1`, [
+    id,
+  ]);
+  return rows[0]?.companyId;
+}
+
 /**
  * Reglas de GestorGlobal (ADR 0022) sobre rutas de Axeda que no pasan por los guards de Nest:
- * compañías nuevas solo por la plataforma, y crear negocios o sedes respeta el acceso y el límite de
- * sedes de la foto. Una compañía sin foto (fuera de la plataforma) no tiene restricciones.
+ * compañías nuevas solo por la plataforma; crear, cambiar, desactivar, borrar o restaurar negocios y
+ * sedes respeta el acceso de la foto, y crear o restaurar una sede, su límite de sedes. Una compañía sin
+ * foto (fuera de la plataforma) no tiene restricciones.
  */
 async function platformRules(pool: pg.Pool, config: AppConfig, path: string, body: unknown) {
   if (path === '/axeda/company/create' && config.GG_URL) {
@@ -199,14 +228,14 @@ async function platformRules(pool: pg.Pool, config: AppConfig, path: string, bod
       message: 'Las compañías se dan de alta desde GestorGlobal.',
     });
   }
-  if (path !== '/axeda/site/create' && path !== '/axeda/business/create') return;
-  const companyId = field(body, 'companyId');
-  if (typeof companyId !== 'string') return; // Axeda valida el cuerpo.
+  const companyId = await companyOfRequest(pool, path, body);
+  if (!companyId) return;
   const e = await companyEntitlements(pool, companyId);
   if (!e) return;
   const decision = decideAccess(e.access, { method: 'POST', permission: 'site:manage' });
   if (!decision.allowed) throw accessError(decision);
-  if (path === '/axeda/site/create') {
+  // Una sede restaurada vuelve a contar, igual que una nueva.
+  if (path === '/axeda/site/create' || path === '/axeda/site/restore') {
     const limit = limitOf(e, LIMITS.activeSites);
     if (limit !== null && !fitsLimit(limit, await countActiveSites(pool, companyId), 1)) {
       throw planLimitError(LIMITS.activeSites);

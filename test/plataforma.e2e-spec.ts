@@ -154,7 +154,9 @@ describe('Alta de instancia', () => {
   });
 
   it('una compañía sin foto (como el piloto) sigue igual', async () => {
-    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/subscription`).expect(200, { inPlatform: false });
+    await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/subscription`)
+      .expect(200, { inPlatform: false });
     await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(200);
   });
 });
@@ -202,7 +204,62 @@ describe('Límites del plan en las rutas de Axeda', () => {
     const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body.usage).toEqual({ trabajadores_activos: 2, sedes_activas: 1 });
   });
+
+  it('sedes_activas: desactivar no libera lugar; restaurar una sede borrada cuenta como una nueva', async () => {
+    const off = await as(t, owner)
+      .post('/api/auth/axeda/site/set-status', {
+        id: siteId,
+        version: await siteVersion(siteId),
+        status: 'inactive',
+      })
+      .expect(200);
+    expect(off.body.status).toBe('inactive');
+    const full = await as(t, owner).post('/api/auth/axeda/site/create', {
+      companyId,
+      slug: 'obra-2',
+      name: 'Obra 2',
+    });
+    expect(full.status).toBe(403);
+    await as(t, owner)
+      .post('/api/auth/axeda/site/set-status', {
+        id: siteId,
+        version: await siteVersion(siteId),
+        status: 'active',
+      })
+      .expect(200);
+
+    // Borrada, deja lugar a otra; con esa otra, ya no cabe restaurarla.
+    await as(t, owner)
+      .post('/api/auth/axeda/site/delete', { id: siteId, version: await siteVersion(siteId) })
+      .expect(200);
+    const other = await as(t, owner)
+      .post('/api/auth/axeda/site/create', { companyId, slug: 'obra-2', name: 'Obra 2' })
+      .expect(200);
+    const r = await as(t, owner).post('/api/auth/axeda/site/restore', {
+      id: siteId,
+      version: await siteVersion(siteId),
+    });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('TEMPORA_PLAN_LIMIT');
+
+    // Se deja como estaba: la primera sede, sin la segunda.
+    await as(t, owner)
+      .post('/api/auth/axeda/site/delete', { id: other.body.id, version: await siteVersion(other.body.id) })
+      .expect(200);
+    await as(t, owner)
+      .post('/api/auth/axeda/site/restore', { id: siteId, version: await siteVersion(siteId) })
+      .expect(200);
+  });
 });
+
+/** La versión vigente de una sede (incluso borrada), para las rutas de Axeda que la piden. */
+async function siteVersion(id: string): Promise<number> {
+  const { rows } = await t.auth.pool.query<{ version: number }>(
+    `SELECT version FROM "axedaSite" WHERE id = $1`,
+    [id],
+  );
+  return rows[0]!.version;
+}
 
 describe('Foto de derechos y acceso', () => {
   it('versión nueva se aplica; repetida es "repetido"; vieja es "obsoleto"', async () => {
@@ -234,6 +291,24 @@ describe('Foto de derechos y acceso', () => {
       name: 'B',
     });
     expect(inv.status).toBe(402);
+    // Ni cambiar, desactivar o borrar una sede que ya existe.
+    const { rows } = await t.auth.pool.query<{ id: string; version: number }>(
+      `SELECT id, version FROM "axedaSite" WHERE "companyId" = $1 AND "deletedAt" IS NULL`,
+      [companyId],
+    );
+    const site = rows[0]!;
+    for (const [path, extra] of [
+      ['update', { name: 'Otro nombre' }],
+      ['set-status', { status: 'inactive' }],
+      ['delete', {}],
+    ] as const) {
+      const change = await as(t, owner).post(`/api/auth/axeda/site/${path}`, {
+        id: site.id,
+        version: site.version,
+        ...extra,
+      });
+      expect(change.status, path).toBe(402);
+    }
     const pay = await as(t, owner)
       .post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'payment', plan: 'basico' })
       .expect(200);
@@ -312,7 +387,9 @@ describe('Soporte desde la plataforma', () => {
 
     // El anterior sigue administrando, pero ya no paga ni puede quitarle el rol al nuevo propietario.
     await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
-    await as(t, owner).post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'portal' }).expect(403);
+    await as(t, owner)
+      .post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'portal' })
+      .expect(403);
     const { rows } = await t.auth.pool.query<{ id: string }>(
       `SELECT a.id FROM "axedaAssignment" a JOIN "axedaRole" r ON r.id = a."roleId" WHERE r.key = 'owner' AND a."userId" = $1`,
       [admin2.userId],
