@@ -132,6 +132,8 @@ export function calendarStatus(
 
 /** Días máximos de un rango de exportación (dos quincenas y algo, o un mes completo). */
 export const EXPORT_MAX_DAYS = 62;
+/** Jornadas que caben en un archivo; más se rechaza en lugar de entregarlo incompleto. */
+export const EXPORT_MAX_ROWS = 100_000;
 
 /** Número de días de `from` a `to`, ambos incluidos ("YYYY-MM-DD"). */
 export function daysInRange(from: string, to: string): number {

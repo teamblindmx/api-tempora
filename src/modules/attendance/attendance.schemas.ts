@@ -30,6 +30,7 @@ export const ATTENDANCE_ERRORS = {
   /** Cerrar una salida pendiente exige la hora real de salida. */
   manualTimeRequired: 'TEMPORA_MANUAL_TIME_REQUIRED',
   rangeInvalid: 'TEMPORA_RANGE_INVALID',
+  exportTooLarge: 'TEMPORA_EXPORT_TOO_LARGE',
   /** Semanas 5 y 6: horas extra, justificaciones, festivos (ADR 0014). */
   shiftRequired: 'TEMPORA_SHIFT_REQUIRED',
   overtimeInvalid: 'TEMPORA_OVERTIME_INVALID',
@@ -530,12 +531,16 @@ export class ArbitrateJustificationDto extends createZodDto(
 export class DisputedListDto extends createZodDto(
   z.object({
     items: z.array(JustificationSchema.extend({ person: PersonSchema, siteName: z.string() })),
+    /** Hay más de las que caben en la lista (las más viejas primero): acota con filtros. */
+    hasMore: z.boolean(),
   }),
 ) {}
 
 export class JustificationListDto extends createZodDto(
   z.object({
     items: z.array(JustificationSchema.extend({ person: PersonSchema })),
+    /** Hay más de las que caben en la lista: acota con `from`, `to` o `status`. */
+    hasMore: z.boolean(),
   }),
 ) {}
 
@@ -630,6 +635,8 @@ export class ReviewQueueDto extends createZodDto(
         record: AttendanceRecordSchema,
       }),
     ),
+    /** Hay más jornadas por revisar que las mostradas: acota el rango con `from` y `to`. */
+    hasMore: z.boolean(),
   }),
 ) {}
 

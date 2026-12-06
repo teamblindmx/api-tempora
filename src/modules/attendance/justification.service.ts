@@ -6,7 +6,7 @@ import type { TransactionClient } from '../../database/prisma-client.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
-import { fail, fromDate, siteOrFail, toDate } from './attendance.records.js';
+import { capped, fail, fromDate, LIST_MAX, siteOrFail, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS } from './attendance.schemas.js';
 import { NoticeService } from './notices.service.js';
 import { type Person, PeopleDirectory } from './people.js';
@@ -223,7 +223,7 @@ export class JustificationService {
   }) {
     const { siteId } = this.context();
     const now = this.clock.now();
-    const rows = await this.db.run(async (tx, companyId) => {
+    const found = await this.db.run(async (tx, companyId) => {
       const site = await siteOrFail(tx, companyId, siteId);
       const today = localDate(now, site.timezone);
       const to = q.to ?? today;
@@ -236,11 +236,13 @@ export class JustificationService {
           workDate: { gte: toDate(from), lte: toDate(to) },
         },
         orderBy: [{ workDate: 'desc' }, { submittedAt: 'asc' }],
-        take: 500,
+        take: LIST_MAX + 1,
       });
     });
+    const { rows, hasMore } = capped(found);
     const people = await this.people.people(rows.map((r) => r.userId));
     return {
+      hasMore,
       items: rows.map((j) => ({ ...toDto(j, now), person: people.get(j.userId) ?? unknownPerson(j.userId) })),
     };
   }
@@ -397,18 +399,20 @@ export class JustificationService {
   async disputed() {
     const businessId = this.cls.get('businessId');
     const now = this.clock.now();
-    const rows = await this.db.run((tx, companyId) =>
+    const found = await this.db.run((tx, companyId) =>
       tx.justification.findMany({
         where: { companyId, status: 'disputed', ...(businessId ? { site: { businessId } } : {}) },
         orderBy: { disputedAt: 'asc' },
-        take: 500,
+        take: LIST_MAX + 1,
       }),
     );
+    const { rows, hasMore } = capped(found);
     const [people, sites] = await Promise.all([
       this.people.people(rows.map((r) => r.userId)),
       this.people.siteNames(rows.map((r) => r.siteId)),
     ]);
     return {
+      hasMore,
       items: rows.map((j) => ({
         ...toDto(j, now),
         person: people.get(j.userId) ?? unknownPerson(j.userId),

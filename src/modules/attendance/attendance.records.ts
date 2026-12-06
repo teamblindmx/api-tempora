@@ -28,6 +28,14 @@ export function fail(status: HttpStatus, code: string, message: string): never {
   throw new HttpException({ statusCode: status, code, message }, status);
 }
 
+/** Tope de filas de una lista del panel; si hay más, la respuesta lo avisa con `hasMore`. */
+export const LIST_MAX = 500;
+
+/** Acota una consulta que pidió una fila de más: devuelve hasta `max` y si quedaron otras sin mostrar. */
+export function capped<T>(rows: T[], max: number = LIST_MAX): { rows: T[]; hasMore: boolean } {
+  return rows.length > max ? { rows: rows.slice(0, max), hasMore: true } : { rows, hasMore: false };
+}
+
 /** "YYYY-MM-DD" a la fecha que guarda la columna DATE, y de vuelta. */
 export const toDate = (workDate: string) => new Date(`${workDate}T00:00:00Z`);
 export const fromDate = (d: Date) => d.toISOString().slice(0, 10);

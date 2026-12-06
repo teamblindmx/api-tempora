@@ -6,8 +6,10 @@ import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
+  capped,
   fail,
   fromDate,
+  LIST_MAX,
   type RecordRow,
   shiftOf,
   siteOrFail,
@@ -306,7 +308,7 @@ export class CorrectionService {
       if (from > to) {
         fail(HttpStatus.UNPROCESSABLE_ENTITY, ATTENDANCE_ERRORS.rangeInvalid, 'El rango está al revés');
       }
-      const rows = (
+      const all = (
         await tx.attendanceRecord.findMany({
           where: {
             companyId,
@@ -315,13 +317,16 @@ export class CorrectionService {
             reviewReasons: { isEmpty: false },
           },
           orderBy: [{ workDate: 'asc' }, { checkInAt: 'asc' }],
-          take: 500,
+          take: LIST_MAX + 1,
         })
-      ).filter((r) => pendingReview(r.reviewReasons, r.reviewedReasons).length > 0);
+      );
+      const { rows: page, hasMore } = capped(all);
+      const rows = page.filter((r) => pendingReview(r.reviewReasons, r.reviewedReasons).length > 0);
       const shift = shiftOf(site);
       return {
         from,
         to,
+        hasMore,
         rows: rows.map((r) => ({
           pendingReasons: pendingReview(r.reviewReasons, r.reviewedReasons),
           record: toRecordDto(r, today, shift),
@@ -333,6 +338,7 @@ export class CorrectionService {
       siteId,
       from: result.from,
       to: result.to,
+      hasMore: result.hasMore,
       items: result.rows.map((r) => ({
         person: people.get(r.record.userId) ?? unknownPerson(r.record.userId),
         ...r,

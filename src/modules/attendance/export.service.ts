@@ -10,7 +10,7 @@ import { dayInfo } from './rules/calendar.js';
 import { asKind, asStatus } from './rules/justification.js';
 import { ATTENDANCE_ERRORS, type AttendanceRecord } from './attendance.schemas.js';
 import { PeopleDirectory } from './people.js';
-import { daysInRange, EXPORT_MAX_DAYS } from './rules/panel.js';
+import { daysInRange, EXPORT_MAX_DAYS, EXPORT_MAX_ROWS } from './rules/panel.js';
 import { localDate, scheduledEnd, wallClock } from './rules/workday.js';
 import { commissionMinutes } from './rules/commission.js';
 import { overtimeDays, weekStartDay } from './overtime-week.service.js';
@@ -133,15 +133,23 @@ export class ExportService {
     const now = this.clock.now();
 
     const data = await this.db.run(async (tx, companyId) => {
+      const where = {
+        companyId,
+        workDate: { gte: toDate(from), lte: toDate(to) },
+        ...(siteId ? { siteId } : businessId ? { site: { businessId } } : {}),
+      };
+      // Un archivo incompleto sería un error de nómina que nadie ve: si no cabe, se pide acotar el rango.
+      if ((await tx.attendanceRecord.count({ where })) > EXPORT_MAX_ROWS) {
+        fail(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          ATTENDANCE_ERRORS.exportTooLarge,
+          'Hay demasiadas jornadas para un solo archivo: elige un rango más corto o una sola sede',
+        );
+      }
       const rows = await tx.attendanceRecord.findMany({
-        where: {
-          companyId,
-          workDate: { gte: toDate(from), lte: toDate(to) },
-          ...(siteId ? { siteId } : businessId ? { site: { businessId } } : {}),
-        },
+        where,
         include: { site: true },
         orderBy: [{ workDate: 'asc' }, { checkInAt: 'asc' }],
-        take: 100_000,
       });
       const range = { gte: toDate(from), lte: toDate(to) };
       const scopeWhere = siteId ? { siteId } : businessId ? { site: { businessId } } : {};
