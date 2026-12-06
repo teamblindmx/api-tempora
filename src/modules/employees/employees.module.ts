@@ -5,6 +5,7 @@ import { PERMISSIONS } from '../../auth/permissions.js';
 import { RequirePermission } from '../../auth/require-permission.decorator.js';
 import { AuditModule } from '../audit/audit.module.js';
 import {
+  ChangeRoleInputDto,
   EmployeeDto,
   EmployeeListDto,
   EmployeeListQueryDto,
@@ -70,6 +71,19 @@ class EmployeesController {
     return this.employees.offboard('company', userId, body.reason);
   }
 
+  /** Cambia el rol de la persona en uno de sus lugares (otorga el nuevo y quita el anterior). */
+  @Post('companies/:companyId/employees/:userId/change-role')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { company: 'companyId' })
+  @ZodResponse({ type: EmployeeDto })
+  changeRoleForCompany(
+    @Param('companyId') _companyId: string,
+    @Param('userId') userId: string,
+    @Body() body: ChangeRoleInputDto,
+  ) {
+    return this.employees.changeRole('company', userId, body);
+  }
+
   // Negocio ----------------------------------------------------------------------------------------
 
   @Get('businesses/:businessId/employees')
@@ -107,6 +121,19 @@ class EmployeesController {
     @Body() body: OffboardInputDto,
   ) {
     return this.employees.offboard('business', userId, body.reason);
+  }
+
+  /** Cambia el rol de la persona en uno de sus lugares del negocio (otorga el nuevo y quita el anterior). */
+  @Post('businesses/:businessId/employees/:userId/change-role')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { business: 'businessId' })
+  @ZodResponse({ type: EmployeeDto })
+  changeRoleForBusiness(
+    @Param('businessId') _businessId: string,
+    @Param('userId') userId: string,
+    @Body() body: ChangeRoleInputDto,
+  ) {
+    return this.employees.changeRole('business', userId, body);
   }
 
   // Sede (solo lectura: el líder ve a su equipo) ----------------------------------------------------

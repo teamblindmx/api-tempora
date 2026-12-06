@@ -92,6 +92,14 @@ export const EMPLOYEE_ERRORS = {
   selfOffboard: 'TEMPORA_EMPLOYEE_SELF_OFFBOARD',
   /** Ninguna de sus asignaciones puede quitarlas quien consulta (política de roles, ADR 0010). */
   offboardForbidden: 'TEMPORA_GRANT_FORBIDDEN',
+  /** Nadie se cambia el rol a sí mismo: otra persona con autoridad lo hace. */
+  selfChangeRole: 'TEMPORA_EMPLOYEE_SELF_CHANGE_ROLE',
+  /** El rol nuevo no existe, está inactivo o no tiene sentido en ese lugar (p. ej. un administrador de negocio en una sede). */
+  roleNotFitting: 'TEMPORA_EMPLOYEE_ROLE_NOT_FITTING',
+  /** La persona ya tiene ese rol en ese lugar. */
+  alreadyHasRole: 'TEMPORA_EMPLOYEE_ALREADY_HAS_ROLE',
+  /** Quien lo cambia no puede quitar el rol actual u otorgar el nuevo (política de roles, ADR 0010). */
+  changeRoleForbidden: 'TEMPORA_GRANT_FORBIDDEN',
 } as const;
 
 /** Baja de una persona del lugar: se le quitan sus roles ahí; sus datos y su asistencia se conservan. */
@@ -109,3 +117,16 @@ export const OffboardResultSchema = z.object({
   skipped: z.array(EmployeeAssignmentSchema.extend({ reason: z.enum(['not-allowed', 'already-revoked']) })),
 });
 export class OffboardResultDto extends createZodDto(OffboardResultSchema) {}
+
+/**
+ * Cambio de rol: reemplaza una asignación de la persona por otra con un rol distinto en el mismo lugar
+ * (p. ej. de trabajador a líder en su sede). Se manda el id de la asignación (viene en la ficha) y el id del
+ * rol nuevo (viene de `assignable-roles`).
+ */
+export const ChangeRoleInputSchema = z.object({
+  assignmentId: z.string().min(1).max(128),
+  roleId: z.string().min(1).max(128),
+  reason: text(500).optional(),
+});
+export type ChangeRoleInput = z.infer<typeof ChangeRoleInputSchema>;
+export class ChangeRoleInputDto extends createZodDto(ChangeRoleInputSchema) {}

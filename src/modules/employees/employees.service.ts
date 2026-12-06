@@ -8,6 +8,7 @@ import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
+  type ChangeRoleInput,
   EMPLOYEE_ERRORS,
   type EmployeeProfileInput,
   type EmployeeListQueryDto,
@@ -58,6 +59,19 @@ const auditSummary = (a: StaffAssignment) => ({
   scopeType: a.scopeType,
   scopeId: a.scopeId,
 });
+
+/**
+ * En qué lugares tiene sentido cada rol (el mismo criterio que usa el formulario de invitaciones). Quien lo
+ * pide puede tener más autoridad, pero un administrador de negocio en una sede no tiene sentido. Un rol que
+ * Tempora no declara (creado a mano en Axeda) no se cambia por aquí.
+ */
+const PLACES_BY_ROLE: Record<string, readonly StaffScopeType[]> = {
+  worker: ['site'],
+  leader: ['site'],
+  hr: ['business', 'company'],
+  'business-admin': ['business', 'company'],
+  'company-admin': ['company'],
+};
 
 /** Los campos que sí se mandaron (undefined = no tocar; null = borrar). */
 const provided = (input: EmployeeProfileInput) =>
@@ -213,6 +227,103 @@ export class EmployeesService {
       revoked: revoked.map(toAssignment),
       skipped: skipped.map((s) => ({ ...toAssignment(s.assignment), reason: s.reason })),
     };
+  }
+
+  /**
+   * Cambia el rol de la persona en uno de sus lugares: otorga el nuevo y quita el anterior, con la misma
+   * política de roles que invitar o dar de baja (ADR 0010: hay que poder otorgar los dos). Se otorga primero
+   * y, si algo falla al quitar, se deshace lo otorgado (la transacción de Tempora no alcanza la base de Axeda).
+   * Conserva el vencimiento de la asignación. Queda en la auditoría.
+   */
+  async changeRole(type: StaffScopeType, userId: string, input: ChangeRoleInput) {
+    const scope = this.scope(type);
+    const actor = this.cls.get('actor');
+    if (!actor) throw new Error('El cambio de rol necesita una sesión');
+    if (actor.userId === userId) {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        EMPLOYEE_ERRORS.selfChangeRole,
+        'No puedes cambiarte el rol a ti mismo',
+      );
+    }
+    const at = this.clock.now();
+    const assignments = await this.directory.assignments(scope, at, [userId]);
+    const current = assignments.find((a) => a.assignmentId === input.assignmentId);
+    if (!current) {
+      fail(
+        HttpStatus.NOT_FOUND,
+        EMPLOYEE_ERRORS.notFound,
+        'No encontramos ese rol de la persona en este lugar',
+      );
+    }
+
+    const { axeda, pool } = this.auth;
+    const { rows } = await pool.query<{ id: string; key: string; name: string }>(
+      `SELECT id, key, name FROM "axedaRole" WHERE id = $1 AND status = 'active'`,
+      [input.roleId],
+    );
+    const next = rows[0];
+    if (!next || !(PLACES_BY_ROLE[next.key] ?? []).includes(current.scopeType)) {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        EMPLOYEE_ERRORS.roleNotFitting,
+        'Ese rol no se puede dar en este lugar',
+      );
+    }
+    if (
+      assignments.some(
+        (a) => a.scopeType === current.scopeType && a.scopeId === current.scopeId && a.roleKey === next.key,
+      )
+    ) {
+      fail(HttpStatus.CONFLICT, EMPLOYEE_ERRORS.alreadyHasRole, 'La persona ya tiene ese rol aquí');
+    }
+
+    const target = await axeda.resolveTarget({ type: current.scopeType, id: current.scopeId });
+    const scopes = await axeda.scopesFor({ userId: actor.userId }, 'axeda:assignment:manage');
+    if (!target || !canGrant(grantorLevel(scopes, target), [current.roleKey, next.key])) {
+      fail(
+        HttpStatus.FORBIDDEN,
+        EMPLOYEE_ERRORS.changeRoleForbidden,
+        'No puedes cambiar el rol de esta persona',
+      );
+    }
+
+    let createdId: string | null = null;
+    try {
+      const created = await axeda.assignments.assign(actor, {
+        userId,
+        roleId: next.id,
+        scope: { type: current.scopeType, id: current.scopeId },
+        expiresAt: current.expiresAt,
+      });
+      createdId = created.id;
+      await axeda.assignments.revoke(actor, current.assignmentId);
+    } catch (e) {
+      if (createdId) await axeda.assignments.revoke(actor, createdId).catch(() => undefined);
+      if (isAxedaError(e, 'AXEDA_ASSIGNMENT_EXISTS')) {
+        fail(HttpStatus.CONFLICT, EMPLOYEE_ERRORS.alreadyHasRole, 'La persona ya tiene ese rol aquí');
+      }
+      if (isAxedaError(e, 'AXEDA_FORBIDDEN')) {
+        fail(
+          HttpStatus.FORBIDDEN,
+          EMPLOYEE_ERRORS.changeRoleForbidden,
+          'No puedes dar ese rol en este lugar',
+        );
+      }
+      throw e;
+    }
+
+    await this.db.run((tx, companyId) =>
+      this.audit.record(tx, companyId, {
+        action: 'employee.role.change',
+        targetType: 'employee',
+        targetId: userId,
+        before: auditSummary(current),
+        after: { roleKey: next.key, scopeType: current.scopeType, scopeId: current.scopeId },
+        ...(input.reason ? { reason: input.reason } : {}),
+      }),
+    );
+    return this.get(type, userId);
   }
 
   /** Captura o corrige los datos de recursos humanos de una persona del lugar, con auditoría. */
