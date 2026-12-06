@@ -12,20 +12,20 @@ type Entry = {
   actorName: string | null;
 };
 const location = { latitude: 20.676667, longitude: -103.347222 };
-const audit = (companyId: string, query = '') => `/companies/${companyId}/audit${query}`;
+const audit = (companyId: string, query = '') => `/api/v1/companies/${companyId}/audit${query}`;
 
 beforeAll(async () => {
   t = await startApp();
   x = await createTenants(t);
   // Tres entradas de dos tipos: configurar una sede (dos veces) y capturar un perfil de RR. HH.
   await as(t, x.adminA)
-    .put(`/sites/${x.siteA1.id}`, { ...location, radiusM: 300 })
+    .put(`/api/v1/sites/${x.siteA1.id}`, { ...location, radiusM: 300 })
     .expect(200);
   await as(t, x.adminA)
-    .put(`/sites/${x.siteA1.id}`, { ...location, radiusM: 400 })
+    .put(`/api/v1/sites/${x.siteA1.id}`, { ...location, radiusM: 400 })
     .expect(200);
   await as(t, x.adminA)
-    .put(`/companies/${x.companyA.id}/employees/${x.workerA1.userId}`, { department: 'Ventas' })
+    .put(`/api/v1/companies/${x.companyA.id}/employees/${x.workerA1.userId}`, { department: 'Ventas' })
     .expect(200);
 });
 afterAll(async () => {

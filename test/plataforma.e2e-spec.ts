@@ -120,7 +120,7 @@ describe('Alta de instancia', () => {
     // El propietario entra con su código: es la cuenta que se creó en el alta.
     owner = await signInByPhone(t, ownerPhone);
     expect(owner.userId).toBe(r.body.admin.externalId);
-    const sub = await as(t, owner).get(`/companies/${companyId}/subscription`).expect(200);
+    const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body).toMatchObject({
       inPlatform: true,
       access: 'completo',
@@ -154,8 +154,8 @@ describe('Alta de instancia', () => {
   });
 
   it('una compañía sin foto (como el piloto) sigue igual', async () => {
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/subscription`).expect(200, { inPlatform: false });
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/sites`).expect(200);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/subscription`).expect(200, { inPlatform: false });
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(200);
   });
 });
 
@@ -199,7 +199,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
   });
 
   it('el uso aparece en "Mi suscripción"', async () => {
-    const sub = await as(t, owner).get(`/companies/${companyId}/subscription`).expect(200);
+    const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body.usage).toEqual({ trabajadores_activos: 2, sedes_activas: 1 });
   });
 });
@@ -223,8 +223,8 @@ describe('Foto de derechos y acceso', () => {
   });
 
   it('solo lectura: se lee, las escrituras dan 402, y se puede pagar', async () => {
-    await as(t, owner).get(`/companies/${companyId}/sites`).expect(200);
-    const r = await as(t, owner).put(`/companies/${companyId}/settings`, { payrollWeekStart: 1 });
+    await as(t, owner).get(`/api/v1/companies/${companyId}/sites`).expect(200);
+    const r = await as(t, owner).put(`/api/v1/companies/${companyId}/settings`, { payrollWeekStart: 1 });
     expect(r.status).toBe(402);
     expect(r.body.code).toBe('TEMPORA_READ_ONLY');
     // Ni invitar por Axeda.
@@ -235,7 +235,7 @@ describe('Foto de derechos y acceso', () => {
     });
     expect(inv.status).toBe(402);
     const pay = await as(t, owner)
-      .post(`/companies/${companyId}/subscription/checkout`, { kind: 'payment', plan: 'basico' })
+      .post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'payment', plan: 'basico' })
       .expect(200);
     expect(pay.body.url).toBe(`https://checkout.simulador.test/${tenantId}`);
     expect(sim.sesionesSolicitadas.at(-1)?.solicitud.volverA).toBe(`${FRONTEND}/suscripcion`);
@@ -247,19 +247,19 @@ describe('Foto de derechos y acceso', () => {
       acceso: 'bloqueado',
       motivo: 'suspendida_por_el_dueno',
     }).expect(200);
-    const r = await as(t, owner).get(`/companies/${companyId}/sites`);
+    const r = await as(t, owner).get(`/api/v1/companies/${companyId}/sites`);
     expect(r.status).toBe(403);
     expect(r.body.code).toBe('TEMPORA_ACCESS_BLOCKED');
-    const sub = await as(t, owner).get(`/companies/${companyId}/subscription`).expect(200);
+    const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body).toMatchObject({ access: 'bloqueado', reason: 'suspendida_por_el_dueno' });
     // Las demás compañías no cambian.
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/sites`).expect(200);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(200);
   });
 
   it('solo el propietario paga: un administrador de compañía no', async () => {
     await sendSnapshot({ limites: { trabajadores_activos: 10, sedes_activas: 5 } }).expect(200);
     await as(t, x.adminA)
-      .post(`/companies/${companyId}/subscription/checkout`, { kind: 'portal' })
+      .post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'portal' })
       .expect(403);
   });
 
@@ -268,7 +268,7 @@ describe('Foto de derechos y acceso', () => {
     sim.derechos.set(tenantId, lost);
     const { Reconciliation } = await import('../src/platform/reconciliation.js');
     expect(await t.app.get(Reconciliation).run()).toBe(1);
-    const sub = await as(t, owner).get(`/companies/${companyId}/subscription`).expect(200);
+    const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body.status).toBe('cancelada');
     await sendSnapshot({ limites: { trabajadores_activos: 10, sedes_activas: 5 } }).expect(200);
   });
@@ -311,8 +311,8 @@ describe('Soporte desde la plataforma', () => {
     expect(again.body.anterior).toBeNull();
 
     // El anterior sigue administrando, pero ya no paga ni puede quitarle el rol al nuevo propietario.
-    await as(t, owner).get(`/companies/${companyId}/subscription`).expect(200);
-    await as(t, owner).post(`/companies/${companyId}/subscription/checkout`, { kind: 'portal' }).expect(403);
+    await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
+    await as(t, owner).post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'portal' }).expect(403);
     const { rows } = await t.auth.pool.query<{ id: string }>(
       `SELECT a.id FROM "axedaAssignment" a JOIN "axedaRole" r ON r.id = a."roleId" WHERE r.key = 'owner' AND a."userId" = $1`,
       [admin2.userId],
@@ -342,7 +342,7 @@ describe('Soporte desde la plataforma', () => {
     expect(r.body.canal).toBe('consola');
     expect(await waitFor(t.sms, newPhone)).toMatch(/\d{6}/);
     // Cerró sus sesiones: la cookie de antes ya no sirve.
-    await as(t, admin2).get(`/companies/${companyId}/subscription`).expect(401);
+    await as(t, admin2).get(`/api/v1/companies/${companyId}/subscription`).expect(401);
     const back = await signInByPhone(t, newPhone);
     expect(back.userId).toBe(admin2.userId);
   });
@@ -360,7 +360,7 @@ describe('Soporte desde la plataforma', () => {
     await signed('POST', `/internal/gg/v1/instancias/${tenantId}/cerrar-sesiones`, {
       solicitadoPor: { usuario: 'noel', motivo: 'Incidente' },
     }).expect(204);
-    await as(t, owner).get(`/companies/${companyId}/subscription`).expect(401);
+    await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(401);
   });
 
   it('instancia que no existe: 404 InstanciaNoEncontrada', async () => {

@@ -40,7 +40,7 @@ describe('Arranque y rutas', () => {
       paths: Record<string, Record<string, unknown>>;
       components: { schemas: Record<string, any> };
     };
-    expect(doc.paths['/sites/{siteId}']?.['put']).toBeDefined();
+    expect(doc.paths['/api/v1/sites/{siteId}']?.['put']).toBeDefined();
     const settings = Object.entries(doc.components.schemas).find(([k]) => k.startsWith('SiteSettings'))?.[1];
     expect(settings?.properties?.latitude).toMatchObject({ type: 'number', minimum: -90, maximum: 90 });
   });
@@ -79,7 +79,7 @@ describe('Formato de errores', () => {
   });
 
   it('sin sesión: 401 con código y texto en español', async () => {
-    const r = await request(t.server).get(`/sites/${x.siteA1.id}`);
+    const r = await request(t.server).get(`/api/v1/sites/${x.siteA1.id}`);
     expect(r.status).toBe(401);
     expect(r.body).toMatchObject({
       code: 'TEMPORA_UNAUTHENTICATED',
@@ -88,7 +88,7 @@ describe('Formato de errores', () => {
   });
 
   it('un cuerpo inválido da 400 con la lista de errores por campo', async () => {
-    const r = await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, { latitude: 200 });
+    const r = await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, { latitude: 200 });
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({ code: 'TEMPORA_VALIDATION', status: 400 });
     expect(Array.isArray(r.body.errors)).toBe(true);
@@ -96,7 +96,7 @@ describe('Formato de errores', () => {
 
   it('un error de negocio conserva su código estable', async () => {
     const r = await as(t, x.adminA).get(
-      `/sites/${x.siteA1.id}/attendance/export/pdf?from=2026-02-10&to=2026-01-01`,
+      `/api/v1/sites/${x.siteA1.id}/attendance/export/pdf?from=2026-02-10&to=2026-01-01`,
     );
     expect(r.status).toBe(422);
     expect(r.body.code).toBe('TEMPORA_RANGE_INVALID');
@@ -104,7 +104,7 @@ describe('Formato de errores', () => {
 
   it('un JSON roto da 400 como problem+json, no una página de error', async () => {
     const r = await request(t.server)
-      .put(`/sites/${x.siteA1.id}`)
+      .put(`/api/v1/sites/${x.siteA1.id}`)
       .set('Cookie', x.adminA.cookie)
       .set('Origin', FRONTEND)
       .set('Content-Type', 'application/json')
@@ -117,13 +117,13 @@ describe('Formato de errores', () => {
 
 describe('Autenticación', () => {
   it('sin sesión: 401', async () => {
-    await request(t.server).get(`/companies/${x.companyA.id}/sites`).expect(401);
-    await request(t.server).get(`/sites/${x.siteA1.id}`).expect(401);
+    await request(t.server).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(401);
+    await request(t.server).get(`/api/v1/sites/${x.siteA1.id}`).expect(401);
   });
 
   it('CSRF: escritura con cookie desde un origen ajeno da 403', async () => {
     await request(t.server)
-      .put(`/sites/${x.siteA1.id}`)
+      .put(`/api/v1/sites/${x.siteA1.id}`)
       .set('Cookie', x.adminA.cookie)
       .set('Origin', 'https://malo.example.com')
       .send(location)
@@ -139,14 +139,14 @@ describe('Autenticación', () => {
 
 describe('Aislamiento entre compañías', () => {
   beforeAll(async () => {
-    await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, location).expect(200);
+    await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, location).expect(200);
     await as(t, x.adminB)
-      .put(`/sites/${x.siteB1.id}`, { ...location, radiusM: 300 })
+      .put(`/api/v1/sites/${x.siteB1.id}`, { ...location, radiusM: 300 })
       .expect(200);
   });
 
   it('el administrador de A configura y ve solo las sedes de A', async () => {
-    const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/sites`).expect(200);
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(200);
     expect(r.body.map((s: { id: string }) => s.id)).toEqual([x.siteA1.id]);
     expect(r.body[0]).toMatchObject({
       companyId: x.companyA.id,
@@ -157,33 +157,33 @@ describe('Aislamiento entre compañías', () => {
   });
 
   it('el administrador de A recibe 403 sobre la compañía B y sus sedes', async () => {
-    await as(t, x.adminA).get(`/companies/${x.companyB.id}/sites`).expect(403);
-    await as(t, x.adminA).get(`/sites/${x.siteB1.id}`).expect(403);
-    await as(t, x.adminA).put(`/sites/${x.siteB1.id}`, location).expect(403);
-    await as(t, x.adminA).get(`/companies/${x.companyB.id}/audit`).expect(403);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyB.id}/sites`).expect(403);
+    await as(t, x.adminA).get(`/api/v1/sites/${x.siteB1.id}`).expect(403);
+    await as(t, x.adminA).put(`/api/v1/sites/${x.siteB1.id}`, location).expect(403);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyB.id}/audit`).expect(403);
   });
 
   it('una compañía o sede que no existe da el mismo 403 (no revela nada)', async () => {
-    await as(t, x.adminA).get('/companies/no-existe/sites').expect(403);
-    await as(t, x.adminA).get('/sites/no-existe').expect(403);
+    await as(t, x.adminA).get('/api/v1/companies/no-existe/sites').expect(403);
+    await as(t, x.adminA).get('/api/v1/sites/no-existe').expect(403);
   });
 
   it('el dueño de la plataforma no ve datos de nómina de los clientes', async () => {
-    await as(t, x.owner).get(`/companies/${x.companyA.id}/employees`).expect(403);
-    await as(t, x.owner).get(`/sites/${x.siteA1.id}/employees`).expect(403);
-    await as(t, x.owner).get(`/companies/${x.companyA.id}/audit`).expect(403);
+    await as(t, x.owner).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, x.owner).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(403);
+    await as(t, x.owner).get(`/api/v1/companies/${x.companyA.id}/audit`).expect(403);
   });
 
   it('el cuerpo inválido da 400', async () => {
-    await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, { latitude: 200 }).expect(400);
+    await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, { latitude: 200 }).expect(400);
   });
 
   it('configurar una sede deja auditoría en su compañía y no en la otra', async () => {
-    const a = await as(t, x.adminA).get(`/companies/${x.companyA.id}/audit`).expect(200);
+    const a = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/audit`).expect(200);
     expect(a.body).toEqual([
       expect.objectContaining({ action: 'site.create', targetId: x.siteA1.id, actorUserId: x.adminA.userId }),
     ]);
-    const b = await as(t, x.adminB).get(`/companies/${x.companyB.id}/audit`).expect(200);
+    const b = await as(t, x.adminB).get(`/api/v1/companies/${x.companyB.id}/audit`).expect(200);
     expect(b.body.map((e: { targetId: string }) => e.targetId)).toEqual([x.siteB1.id]);
   });
 
@@ -192,7 +192,7 @@ describe('Aislamiento entre compañías', () => {
       Array.from({ length: 50 }, (_, i) => {
         const [user, company] = i % 2 ? [x.adminB, x.companyB] : [x.adminA, x.companyA];
         return as(t, user)
-          .get(`/companies/${company.id}/sites`)
+          .get(`/api/v1/companies/${company.id}/sites`)
           .then((r) => ({ company: company.id, r }));
       }),
     );
@@ -205,29 +205,29 @@ describe('Aislamiento entre compañías', () => {
 
 describe('Aislamiento entre sedes', () => {
   it('el líder de A1 ve su sede y sus empleados', async () => {
-    await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}`).expect(200);
-    await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/employees`).expect(200);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}`).expect(200);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(200);
   });
 
   it('el líder de A1 recibe 403 en otra sede de su misma compañía', async () => {
-    await as(t, x.leaderA1).get(`/sites/${x.siteA2.id}`).expect(403);
-    await as(t, x.leaderA1).get(`/sites/${x.siteA2.id}/employees`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA2.id}`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA2.id}/employees`).expect(403);
   });
 
   it('el líder de A1 no ve la compañía entera ni configura la sede', async () => {
-    await as(t, x.leaderA1).get(`/companies/${x.companyA.id}/sites`).expect(403);
-    await as(t, x.leaderA1).get(`/companies/${x.companyA.id}/employees`).expect(403);
-    await as(t, x.leaderA1).put(`/sites/${x.siteA1.id}`, location).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, x.leaderA1).put(`/api/v1/sites/${x.siteA1.id}`, location).expect(403);
   });
 
   it('el trabajador no administra sedes ni ve empleados', async () => {
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}`).expect(403);
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/employees`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(403);
   });
 
   it('el administrador de compañía alcanza todas sus sedes', async () => {
-    await as(t, x.adminA).put(`/sites/${x.siteA2.id}`, location).expect(200);
-    await as(t, x.adminA).get(`/sites/${x.siteA2.id}/employees`).expect(200);
+    await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, location).expect(200);
+    await as(t, x.adminA).get(`/api/v1/sites/${x.siteA2.id}/employees`).expect(200);
   });
 });
 

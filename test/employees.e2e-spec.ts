@@ -25,7 +25,7 @@ beforeAll(async () => {
   const { axeda } = t.auth;
 
   // La sede A1 ya tiene ubicación en Tempora; la A2 solo existe en Axeda (sin configurar).
-  await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, location).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, location).expect(200);
 
   // Un negocio de la compañía A con su propia sede, su administrador y un trabajador.
   const business = await axeda.businesses.create(x.owner.actor, x.companyA.id, {
@@ -39,7 +39,7 @@ beforeAll(async () => {
     businessId,
   });
   businessSiteId = site.id;
-  await as(t, x.adminA).put(`/sites/${businessSiteId}`, location).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${businessSiteId}`, location).expect(200);
 
   bizAdmin = await createUser(t, 'bizadmin', { ip: '10.30.0.1' });
   bizWorker = await createUser(t, 'bizworker', { ip: '10.30.0.2' });
@@ -62,7 +62,7 @@ const ids = (body: { items: { userId: string }[] }) => body.items.map((i) => i.u
 
 describe('Lista de personas', () => {
   it('el administrador de compañía ve a todos los de su compañía, con rol, lugar y sin perfil', async () => {
-    const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees`).expect(200);
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(200);
     expect(ids(r.body)).toEqual(
       expect.arrayContaining([x.adminA.userId, x.leaderA1.userId, x.workerA1.userId, bizWorker.userId]),
     );
@@ -85,34 +85,34 @@ describe('Lista de personas', () => {
   });
 
   it('filtra por sede: solo quien tiene un rol en ella', async () => {
-    const a1 = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?siteId=${x.siteA1.id}`);
+    const a1 = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?siteId=${x.siteA1.id}`);
     expect(ids(a1.body).toSorted()).toEqual([x.leaderA1.userId, x.workerA1.userId].toSorted());
-    const a2 = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?siteId=${x.siteA2.id}`);
+    const a2 = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?siteId=${x.siteA2.id}`);
     expect(a2.body).toMatchObject({ items: [], total: 0 });
   });
 
   it('busca por nombre sin distinguir mayúsculas y trata los comodines como texto', async () => {
-    const hit = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?q=WORKERa1`);
+    const hit = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?q=WORKERa1`);
     expect(ids(hit.body)).toEqual([x.workerA1.userId]);
-    const wildcard = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?q=%25`);
+    const wildcard = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?q=%25`);
     expect(wildcard.body.items).toEqual([]);
-    const underscore = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?q=_`);
+    const underscore = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?q=_`);
     expect(underscore.body.items).toEqual([]);
     const injection = await as(t, x.adminA).get(
-      `/companies/${x.companyA.id}/employees?q=${encodeURIComponent(`'; DROP TABLE "user"; --`)}`,
+      `/api/v1/companies/${x.companyA.id}/employees?q=${encodeURIComponent(`'; DROP TABLE "user"; --`)}`,
     );
     expect(injection.status).toBe(200);
     expect(injection.body.items).toEqual([]);
   });
 
   it('pagina sin repetir ni perder a nadie', async () => {
-    const all = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?limit=200`);
+    const all = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?limit=200`);
     const total = all.body.total as number;
     expect(total).toBeGreaterThanOrEqual(5);
     const seen: string[] = [];
     for (let offset = 0; offset < total; offset += 2) {
       const page = await as(t, x.adminA).get(
-        `/companies/${x.companyA.id}/employees?limit=2&offset=${offset}`,
+        `/api/v1/companies/${x.companyA.id}/employees?limit=2&offset=${offset}`,
       );
       expect(page.body.total).toBe(total);
       seen.push(...ids(page.body));
@@ -120,45 +120,45 @@ describe('Lista de personas', () => {
     expect(seen).toEqual(ids(all.body));
     // Más allá de la última página: vacía pero con el total correcto.
     const past = await as(t, x.adminA).get(
-      `/companies/${x.companyA.id}/employees?limit=2&offset=${total + 10}`,
+      `/api/v1/companies/${x.companyA.id}/employees?limit=2&offset=${total + 10}`,
     );
     expect(past.body).toMatchObject({ items: [], total });
   });
 
   it('rechaza parámetros fuera de rango', async () => {
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?limit=0`).expect(400);
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?limit=1000`).expect(400);
-    await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?offset=-1`).expect(400);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?limit=0`).expect(400);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?limit=1000`).expect(400);
+    await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?offset=-1`).expect(400);
   });
 
   it('el líder ve solo a las personas de su sede', async () => {
-    const r = await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/employees`).expect(200);
+    const r = await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(200);
     expect(ids(r.body).toSorted()).toEqual([x.leaderA1.userId, x.workerA1.userId].toSorted());
-    await as(t, x.leaderA1).get(`/sites/${x.siteA2.id}/employees`).expect(403);
-    await as(t, x.leaderA1).get(`/companies/${x.companyA.id}/employees`).expect(403);
-    await as(t, x.leaderA1).get(`/businesses/${businessId}/employees`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA2.id}/employees`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/businesses/${businessId}/employees`).expect(403);
   });
 
   it('el trabajador no ve la lista', async () => {
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/employees`).expect(403);
-    await as(t, x.workerA1).get(`/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
   });
 
   it('el administrador de negocio ve a su negocio y a nadie más', async () => {
-    const r = await as(t, bizAdmin).get(`/businesses/${businessId}/employees`).expect(200);
+    const r = await as(t, bizAdmin).get(`/api/v1/businesses/${businessId}/employees`).expect(200);
     expect(ids(r.body).toSorted()).toEqual([bizAdmin.userId, bizWorker.userId].toSorted());
-    await as(t, bizAdmin).get(`/companies/${x.companyA.id}/employees`).expect(403);
-    await as(t, bizAdmin).get(`/sites/${x.siteA1.id}/employees`).expect(403);
+    await as(t, bizAdmin).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, bizAdmin).get(`/api/v1/sites/${x.siteA1.id}/employees`).expect(403);
   });
 
   it('otra compañía no ve nada de esta', async () => {
-    await as(t, x.adminB).get(`/companies/${x.companyA.id}/employees`).expect(403);
-    const own = await as(t, x.adminB).get(`/companies/${x.companyB.id}/employees`).expect(200);
+    await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
+    const own = await as(t, x.adminB).get(`/api/v1/companies/${x.companyB.id}/employees`).expect(200);
     expect(ids(own.body)).toEqual([x.adminB.userId]);
   });
 
   it('el dueño de la plataforma no ve datos de clientes', async () => {
-    await as(t, x.owner).get(`/companies/${x.companyA.id}/employees`).expect(403);
+    await as(t, x.owner).get(`/api/v1/companies/${x.companyA.id}/employees`).expect(403);
   });
 
   it('quien entra solo con teléfono sale sin correo de relleno', async () => {
@@ -168,7 +168,7 @@ describe('Lista de personas', () => {
       roleId: x.roleId('worker'),
       scope: { type: 'site', id: x.siteA1.id },
     });
-    const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?q=5512345678`).expect(200);
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?q=5512345678`).expect(200);
     expect(r.body.items).toHaveLength(1);
     expect(r.body.items[0]).toMatchObject({
       userId: phone.userId,
@@ -180,16 +180,16 @@ describe('Lista de personas', () => {
 
 describe('Una persona', () => {
   it('se consulta dentro de su lugar y no se revela si existe en otro', async () => {
-    const ok = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees/${x.workerA1.userId}`);
+    const ok = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees/${x.workerA1.userId}`);
     expect(ok.status).toBe(200);
     expect(ok.body.userId).toBe(x.workerA1.userId);
     // Otra compañía, un usuario que no existe y alguien de otro negocio: el mismo 404.
     for (const [who, path] of [
-      [x.adminB, `/companies/${x.companyB.id}/employees/${x.workerA1.userId}`],
-      [x.adminA, `/companies/${x.companyA.id}/employees/${x.adminB.userId}`],
-      [x.adminA, `/companies/${x.companyA.id}/employees/no-existe`],
-      [bizAdmin, `/businesses/${businessId}/employees/${x.workerA1.userId}`],
-      [x.leaderA1, `/sites/${x.siteA1.id}/employees/${bizWorker.userId}`],
+      [x.adminB, `/api/v1/companies/${x.companyB.id}/employees/${x.workerA1.userId}`],
+      [x.adminA, `/api/v1/companies/${x.companyA.id}/employees/${x.adminB.userId}`],
+      [x.adminA, `/api/v1/companies/${x.companyA.id}/employees/no-existe`],
+      [bizAdmin, `/api/v1/businesses/${businessId}/employees/${x.workerA1.userId}`],
+      [x.leaderA1, `/api/v1/sites/${x.siteA1.id}/employees/${bizWorker.userId}`],
     ] as const) {
       const r = await as(t, who).get(path);
       expect(r.status, path).toBe(404);
@@ -198,7 +198,7 @@ describe('Una persona', () => {
   });
 });
 
-const path = (userId: string) => `/companies/${x.companyA.id}/employees/${userId}`;
+const path = (userId: string) => `/api/v1/companies/${x.companyA.id}/employees/${userId}`;
 
 describe('Datos de recursos humanos', () => {
   it('el administrador captura, corrige parcialmente y borra', async () => {
@@ -232,7 +232,7 @@ describe('Datos de recursos humanos', () => {
     expect(siteCleared.body.profile.siteId).toBeNull();
 
     // Aparece en la lista y en el detalle.
-    const list = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees?q=workerA1`);
+    const list = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees?q=workerA1`);
     expect(list.body.items[0].profile).toMatchObject({ position: 'Líder' });
   });
 
@@ -264,13 +264,13 @@ describe('Datos de recursos humanos', () => {
   });
 
   it('no se captura el perfil de alguien de otra compañía ni de otro negocio', async () => {
-    const other = await as(t, x.adminB).put(`/companies/${x.companyB.id}/employees/${x.workerA1.userId}`, {
+    const other = await as(t, x.adminB).put(`/api/v1/companies/${x.companyB.id}/employees/${x.workerA1.userId}`, {
       position: 'Intruso',
     });
     expect(other.status).toBe(404);
     await as(t, x.adminB).put(path(x.workerA1.userId), { position: 'Intruso' }).expect(403);
     const outOfBusiness = await as(t, bizAdmin).put(
-      `/businesses/${businessId}/employees/${x.workerA1.userId}`,
+      `/api/v1/businesses/${businessId}/employees/${x.workerA1.userId}`,
       {
         position: 'Intruso',
       },
@@ -282,14 +282,14 @@ describe('Datos de recursos humanos', () => {
   });
 
   it('el administrador de negocio captura a su gente y solo con sedes de su negocio', async () => {
-    const ok = await as(t, bizAdmin).put(`/businesses/${businessId}/employees/${bizWorker.userId}`, {
+    const ok = await as(t, bizAdmin).put(`/api/v1/businesses/${businessId}/employees/${bizWorker.userId}`, {
       position: 'Almacenista',
       siteId: businessSiteId,
     });
     expect(ok.status).toBe(200);
     expect(ok.body.profile).toMatchObject({ position: 'Almacenista', siteId: businessSiteId });
     // La sede A1 es de la compañía, pero no de este negocio.
-    const outside = await as(t, bizAdmin).put(`/businesses/${businessId}/employees/${bizWorker.userId}`, {
+    const outside = await as(t, bizAdmin).put(`/api/v1/businesses/${businessId}/employees/${bizWorker.userId}`, {
       siteId: x.siteA1.id,
     });
     expect(outside.status).toBe(422);
@@ -300,14 +300,14 @@ describe('Datos de recursos humanos', () => {
     for (const who of [x.leaderA1, x.workerA1]) {
       await as(t, who).put(path(x.workerA1.userId), { position: 'Jefe' }).expect(403);
       await as(t, who)
-        .put(`/sites/${x.siteA1.id}/employees/${x.workerA1.userId}`, { position: 'Jefe' })
+        .put(`/api/v1/sites/${x.siteA1.id}/employees/${x.workerA1.userId}`, { position: 'Jefe' })
         .expect(404);
     }
     await as(t, x.owner).put(path(x.workerA1.userId), { position: 'Jefe' }).expect(403);
   });
 
   it('cada cambio queda en la bitácora con el valor anterior', async () => {
-    const audit = await as(t, x.adminA).get(`/companies/${x.companyA.id}/audit?limit=200`).expect(200);
+    const audit = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/audit?limit=200`).expect(200);
     const mine = (
       audit.body as { action: string; targetId: string; before: unknown; after: unknown }[]
     ).filter((e) => e.targetId === x.workerA1.userId && e.action.startsWith('employee.profile'));

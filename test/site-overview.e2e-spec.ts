@@ -16,7 +16,7 @@ let businessSiteId: string;
 let bizAdmin: TestUser;
 
 const location = { latitude: 20.676667, longitude: -103.347222 };
-const overviewPath = (companyId: string) => `/companies/${companyId}/sites/overview`;
+const overviewPath = (companyId: string) => `/api/v1/companies/${companyId}/sites/overview`;
 const idsOf = (items: { id: string }[]) => items.map((s) => s.id);
 
 beforeAll(async () => {
@@ -69,7 +69,7 @@ describe('Sedes del gestor', () => {
 
   it('al configurar una sede aparece como configurada y con su horario', async () => {
     await as(t, x.adminA)
-      .put(`/sites/${x.siteA1.id}`, { ...location, radiusM: 250, shiftStart: '08:00', shiftEnd: '17:00' })
+      .put(`/api/v1/sites/${x.siteA1.id}`, { ...location, radiusM: 250, shiftStart: '08:00', shiftEnd: '17:00' })
       .expect(200);
     const r = await as(t, x.adminA).get(overviewPath(x.companyA.id)).expect(200);
     const gdl = r.body.items.find((s: { id: string }) => s.id === x.siteA1.id);
@@ -97,10 +97,10 @@ describe('Sedes del gestor', () => {
   });
 
   it('el administrador de negocio ve solo las sedes de su negocio', async () => {
-    const r = await as(t, bizAdmin).get(`/businesses/${businessId}/sites/overview`).expect(200);
+    const r = await as(t, bizAdmin).get(`/api/v1/businesses/${businessId}/sites/overview`).expect(200);
     expect(idsOf(r.body.items)).toEqual([businessSiteId]);
     await as(t, bizAdmin).get(overviewPath(x.companyA.id)).expect(403);
-    await as(t, x.adminB).get(`/businesses/${businessId}/sites/overview`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/businesses/${businessId}/sites/overview`).expect(403);
   });
 
   it('el líder y el trabajador no ven la lista del gestor', async () => {

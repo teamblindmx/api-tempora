@@ -43,19 +43,19 @@ const setNow = (iso: string) => {
 };
 const site = () => x.siteA1.id;
 const newCode = async () =>
-  (await as(t, x.leaderA1).post(`/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201)).body
+  (await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201)).body
     .code as string;
 const checkIn = async (user: TestUser, location: object | null) =>
   as(t, user)
-    .post(`/sites/${site()}/attendance/check-in`, { code: await newCode(), location })
+    .post(`/api/v1/sites/${site()}/attendance/check-in`, { code: await newCode(), location })
     .expect(201);
 const correct = (by: TestUser, id: string, body: object, siteId = site()) =>
-  as(t, by).post(`/sites/${siteId}/attendance/records/${id}/correct`, body);
+  as(t, by).post(`/api/v1/sites/${siteId}/attendance/records/${id}/correct`, body);
 const review = (by: TestUser, id: string, body: object = {}) =>
-  as(t, by).post(`/sites/${site()}/attendance/records/${id}/review`, body);
-const notices = (by: TestUser, status = 'open') => as(t, by).get(`/sites/${site()}/notices?status=${status}`);
+  as(t, by).post(`/api/v1/sites/${site()}/attendance/records/${id}/review`, body);
+const notices = (by: TestUser, status = 'open') => as(t, by).get(`/api/v1/sites/${site()}/notices?status=${status}`);
 const queue = (by: TestUser) =>
-  as(t, by).get(`/sites/${site()}/attendance/review?from=2026-12-01&to=2026-12-31`);
+  as(t, by).get(`/api/v1/sites/${site()}/attendance/review?from=2026-12-01&to=2026-12-31`);
 type NoticeBody = { attendanceRecordId: string | null; justificationId: string | null; kind: string };
 const noticesOf = (body: { items: NoticeBody[] }, recordId: string) =>
   body.items.filter((n) => n.attendanceRecordId === recordId && n.kind === 'attendance-review');
@@ -100,8 +100,8 @@ beforeAll(async () => {
   encargado = await createUser(t, 'encargado', { ip: '10.2.0.5' });
   for (const u of [ana, beto, carla, dani]) await assign(u, 'worker');
   await assign(encargado, 'acting-leader');
-  await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, A1).expect(200);
-  await as(t, x.adminA).put(`/sites/${x.siteA2.id}`, SITE).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, A1).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, SITE).expect(200);
   await acceptPrivacy(t, x.siteA1.id, ana, beto, carla, dani, x.leaderA1);
 
   // Martes 8: Ana sin ubicación, Beto lejos de la sede, Carla con retardo, el líder sin ubicación.
@@ -113,7 +113,7 @@ beforeAll(async () => {
   setNow('2026-12-08T14:25:00Z');
   rec['carla'] = (await checkIn(carla, NEAR)).body.id;
   setNow('2026-12-08T23:00:00Z');
-  await as(t, carla).post(`/sites/${site()}/attendance/check-out`, { location: NEAR }).expect(200);
+  await as(t, carla).post(`/api/v1/sites/${site()}/attendance/check-out`, { location: NEAR }).expect(200);
 });
 afterAll(async () => {
   await t?.close();
@@ -140,7 +140,7 @@ describe('Avisos al líder (regla 8)', () => {
   it('la salida que agrega motivos actualiza el mismo aviso (uno pendiente por jornada)', async () => {
     setNow('2026-12-09T00:30:00Z'); // 18:30 del 8, sin ubicación
     const out = await as(t, ana)
-      .post(`/sites/${site()}/attendance/check-out`, { location: null })
+      .post(`/api/v1/sites/${site()}/attendance/check-out`, { location: null })
       .expect(200);
     expect(out.body.reviewReasons).toEqual(['entry:no-location', 'exit:no-location', 'exit:off-schedule']);
     const list = noticesOf((await notices(x.leaderA1).expect(200)).body, rec['ana']!);
@@ -161,7 +161,7 @@ describe('Avisos al líder (regla 8)', () => {
 
   it('una justificación nueva avisa, y al resolverla el aviso queda atendido', async () => {
     const j = await as(t, dani)
-      .post(`/sites/${site()}/justifications`, {
+      .post(`/api/v1/sites/${site()}/justifications`, {
         workDate: '2026-12-08',
         kind: 'absence',
         reason: 'Tuve cita en el IMSS',
@@ -172,7 +172,7 @@ describe('Avisos al líder (regla 8)', () => {
       kind: 'justification',
       detail: ['absence'],
     });
-    await as(t, x.leaderA1).post(`/sites/${site()}/justifications/${j.body.id}/approve`, {}).expect(200);
+    await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/justifications/${j.body.id}/approve`, {}).expect(200);
     const after = (await notices(x.leaderA1).expect(200)).body.items as NoticeBody[];
     expect(after.find((n) => n.justificationId === j.body.id)).toBeUndefined();
     const all = (await notices(x.leaderA1, 'all').expect(200)).body.items as (NoticeBody & {
@@ -185,16 +185,16 @@ describe('Avisos al líder (regla 8)', () => {
     const [n] = noticesOf((await notices(x.leaderA1).expect(200)).body, rec['beto']!) as unknown as {
       id: string;
     }[];
-    const read = await as(t, encargado).post(`/sites/${site()}/notices/${n!.id}/read`).expect(200);
+    const read = await as(t, encargado).post(`/api/v1/sites/${site()}/notices/${n!.id}/read`).expect(200);
     expect(read.body).toMatchObject({ readBy: encargado.userId, readAt: '2026-12-09T18:00:00.000Z' });
     setNow('2026-12-09T18:05:00Z');
-    const again = await as(t, x.leaderA1).post(`/sites/${site()}/notices/${n!.id}/read`).expect(200);
+    const again = await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/notices/${n!.id}/read`).expect(200);
     expect(again.body.readBy).toBe(encargado.userId);
     expect(noticesOf((await notices(x.leaderA1).expect(200)).body, rec['beto']!)).toEqual([]);
     const q = await queue(x.leaderA1).expect(200);
     expect(q.body.items.map((i: { record: { id: string } }) => i.record.id)).toContain(rec['beto']);
     const missing = await as(t, x.leaderA1).post(
-      `/sites/${site()}/notices/00000000-0000-4000-8000-000000000000/read`,
+      `/api/v1/sites/${site()}/notices/00000000-0000-4000-8000-000000000000/read`,
     );
     expect(missing.status).toBe(404);
     expect(missing.body.code).toBe('TEMPORA_NOTICE_NOT_FOUND');
@@ -226,7 +226,7 @@ describe('Revisión de jornadas "por revisar"', () => {
     expect(noticesOf((await notices(x.leaderA1).expect(200)).body, rec['ana']!)).toEqual([]);
     const q = await queue(x.leaderA1).expect(200);
     expect(q.body.items.map((i: { record: { id: string } }) => i.record.id)).not.toContain(rec['ana']);
-    const panel = await as(t, x.leaderA1).get(`/sites/${site()}/attendance/day?date=2026-12-08`).expect(200);
+    const panel = await as(t, x.leaderA1).get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-08`).expect(200);
     const anaEntry = panel.body.entries.find(
       (e: { person: { userId: string } }) => e.person.userId === ana.userId,
     );
@@ -256,7 +256,7 @@ describe('Revisión de jornadas "por revisar"', () => {
 describe('Corrección de horas (regla 13)', () => {
   it('corregir la entrada vuelve a decidir el retardo y queda en el historial', async () => {
     const before = await as(t, x.leaderA1)
-      .get(`/sites/${site()}/attendance/records/${rec['carla']}`)
+      .get(`/api/v1/sites/${site()}/attendance/records/${rec['carla']}`)
       .expect(200);
     expect(before.body.record).toMatchObject({ late: true, lateMinutes: 25, correctedAt: null });
     expect(before.body.corrections).toEqual([]);
@@ -275,7 +275,7 @@ describe('Corrección de horas (regla 13)', () => {
       workedMinutes: 535,
     });
     const detail = await as(t, encargado)
-      .get(`/sites/${site()}/attendance/records/${rec['carla']}`)
+      .get(`/api/v1/sites/${site()}/attendance/records/${rec['carla']}`)
       .expect(200);
     expect(detail.body.person).toMatchObject({ name: 'Carla' });
     expect(detail.body.corrections).toEqual([
@@ -326,7 +326,7 @@ describe('Corrección de horas (regla 13)', () => {
     }[];
     expect(n!.detail).toEqual(['exit:off-schedule']);
     const detail = await as(t, x.leaderA1)
-      .get(`/sites/${site()}/attendance/records/${rec['ana']}`)
+      .get(`/api/v1/sites/${site()}/attendance/records/${rec['ana']}`)
       .expect(200);
     expect(detail.body.corrections).toHaveLength(2);
   });
@@ -398,7 +398,7 @@ const binary = (r: request.Test) =>
 describe('Exportación y OpenAPI', () => {
   it('el Excel separa lo pendiente de lo revisado y marca las corregidas', async () => {
     const res = await binary(
-      as(t, x.adminA).get(`/sites/${site()}/attendance/export?from=2026-12-01&to=2026-12-31`),
+      as(t, x.adminA).get(`/api/v1/sites/${site()}/attendance/export?from=2026-12-01&to=2026-12-31`),
     ).expect(200);
     const text = Object.entries(unzipSync(new Uint8Array(res.body as Buffer)))
       .filter(([name]) => name.startsWith('xl/') && name.endsWith('.xml'))
@@ -412,12 +412,12 @@ describe('Exportación y OpenAPI', () => {
   it('OpenAPI documenta las rutas nuevas', () => {
     const paths = Object.keys((t.openapi as { paths: Record<string, unknown> }).paths);
     for (const p of [
-      '/sites/{siteId}/attendance/review',
-      '/sites/{siteId}/attendance/records/{id}',
-      '/sites/{siteId}/attendance/records/{id}/correct',
-      '/sites/{siteId}/attendance/records/{id}/review',
-      '/sites/{siteId}/notices',
-      '/sites/{siteId}/notices/{id}/read',
+      '/api/v1/sites/{siteId}/attendance/review',
+      '/api/v1/sites/{siteId}/attendance/records/{id}',
+      '/api/v1/sites/{siteId}/attendance/records/{id}/correct',
+      '/api/v1/sites/{siteId}/attendance/records/{id}/review',
+      '/api/v1/sites/{siteId}/notices',
+      '/api/v1/sites/{siteId}/notices/{id}/read',
     ]) {
       expect(paths, p).toContain(p);
     }

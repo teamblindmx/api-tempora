@@ -39,7 +39,7 @@ const setNow = (iso: string) => {
 };
 const site = () => x.siteA1.id;
 const leader = () => x.leaderA1;
-const path = (p: string, siteId = site()) => `/sites/${siteId}${p}`;
+const path = (p: string, siteId = site()) => `/api/v1/sites/${siteId}${p}`;
 const justify = (u: TestUser, body: object) => as(t, u).post(path('/justifications'), body);
 const forWorker = (by: TestUser, body: object) => as(t, by).post(path('/justifications/for-worker'), body);
 const act = (u: TestUser, id: string, verb: string, body: object = {}) =>
@@ -82,9 +82,9 @@ beforeAll(async () => {
     roleId: x.roleId('hr'),
     scope: { type: 'company', id: x.companyA.id },
   });
-  await as(t, x.adminA).put(`/sites/${x.siteA1.id}`, A1).expect(200);
-  await as(t, x.adminA).put(`/sites/${x.siteA2.id}`, SITE).expect(200);
-  await as(t, x.adminB).put(`/sites/${x.siteB1.id}`, A1).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, A1).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, SITE).expect(200);
+  await as(t, x.adminB).put(`/api/v1/sites/${x.siteB1.id}`, A1).expect(200);
   await acceptPrivacy(t, site(), ana, beto, carla, dani, eva, fer, mover);
 });
 afterAll(async () => {
@@ -125,10 +125,10 @@ describe('Justificaciones con disputa (regla 12)', () => {
   it('RH ve la bandeja de la compañía y decide; es final', async () => {
     // Ni el líder ni la trabajadora deciden; otra compañía tampoco ve la bandeja.
     await act(leader(), anaId, 'arbitrate', { decision: 'approved', comment: 'Me equivoqué' }).expect(403);
-    await as(t, leader()).get(`/companies/${x.companyA.id}/justifications/disputed`).expect(403);
-    await as(t, x.adminB).get(`/companies/${x.companyA.id}/justifications/disputed`).expect(403);
+    await as(t, leader()).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(403);
 
-    const inbox = await as(t, rh).get(`/companies/${x.companyA.id}/justifications/disputed`).expect(200);
+    const inbox = await as(t, rh).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(200);
     expect(inbox.body.items).toHaveLength(1);
     expect(inbox.body.items[0]).toMatchObject({
       id: anaId,
@@ -153,7 +153,7 @@ describe('Justificaciones con disputa (regla 12)', () => {
     ).toBe(409);
     expect((await act(ana, anaId, 'dispute', { comment: 'Ya la ganamos' })).status).toBe(409);
     expect((await noticesOf('justification-dispute', ana))[0]!.readAt).not.toBeNull();
-    const after = await as(t, rh).get(`/companies/${x.companyA.id}/justifications/disputed`).expect(200);
+    const after = await as(t, rh).get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`).expect(200);
     expect(after.body.items).toHaveLength(0);
   });
 

@@ -8,11 +8,13 @@ import { AppModule } from './app.module.js';
 import { createAuth, type Messaging } from './auth/auth.js';
 import { BODY_LIMIT_BYTES, bodyLimit } from './common/body-limit.js';
 import { clientIpMiddleware } from './common/client-ip.js';
+import { notFoundHandler } from './common/problem.filter.js';
 import { corsMiddleware, trustedOrigins } from './common/cors.js';
 import { requestIdMiddleware } from './common/request-id.js';
 import type { AppConfig } from './config/config.js';
 
 export const AUTH_BASE_PATH = '/api/auth';
+export const API_PREFIX = 'api/v1';
 
 export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   const auth = await createAuth(config, messaging);
@@ -38,6 +40,9 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   // Better Auth lee el cuerpo crudo: sin este tope no tendría el de 100 kB del resto de la API.
   express.all(`${AUTH_BASE_PATH}/{*any}`, bodyLimit(), toNodeHandler(auth.auth));
   app.useBodyParser('json', { limit: BODY_LIMIT_BYTES });
+  // Las rutas de Tempora cuelgan de /api/v1, junto a Better Auth (/api/auth): un solo prefijo que un proxy
+  // reenvía. Quedan fuera la salud (la consulta el balanceador) y el contrato fijo de GestorGlobal.
+  app.setGlobalPrefix(API_PREFIX, { exclude: ['health', 'health/ready', 'internal/gg/v1/{*path}'] });
   app.enableShutdownHooks();
 
   const openapi = cleanupOpenApiDoc(
@@ -54,5 +59,6 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   // La documentación no se publica en producción: mostraría todas las rutas a cualquiera.
   if (config.NODE_ENV !== 'production') SwaggerModule.setup('docs', app, openapi);
   await app.init();
+  express.use(notFoundHandler);
   return { app, auth, openapi };
 }

@@ -80,8 +80,8 @@ describe('Registro con correo', () => {
     const me = await as(t, lone).get('/api/auth/axeda/me').expect(200);
     expect(me.body.assignments).toEqual([]);
     expect(me.body.globalPermissions).toEqual([]);
-    await as(t, lone).get(`/companies/${x.companyA.id}/sites`).expect(403);
-    await as(t, lone).get(`/sites/${x.siteA1.id}/attendance/me`).expect(403);
+    await as(t, lone).get(`/api/v1/companies/${x.companyA.id}/sites`).expect(403);
+    await as(t, lone).get(`/api/v1/sites/${x.siteA1.id}/attendance/me`).expect(403);
   });
 });
 
@@ -179,11 +179,11 @@ describe('CORS para el frontend en otro subdominio', () => {
 
   it('también en las rutas de Tempora y con la respuesta normal', async () => {
     const pre = await request(t.server)
-      .options(`/sites/${x.siteA1.id}`)
+      .options(`/api/v1/sites/${x.siteA1.id}`)
       .set('Origin', FRONTEND)
       .set('Access-Control-Request-Method', 'PUT');
     expect(pre.status).toBe(204);
-    const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/sites`);
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/sites`);
     expect(r.headers['access-control-allow-origin']).toBe(FRONTEND);
     expect(r.headers['access-control-allow-credentials']).toBe('true');
   });
@@ -209,7 +209,7 @@ describe('Los administradores crean y configuran sedes', () => {
     expect(created.status).toBe(200);
     const siteId = created.body.id as string;
 
-    const saved = await as(t, x.adminA).put(`/sites/${siteId}`, {
+    const saved = await as(t, x.adminA).put(`/api/v1/sites/${siteId}`, {
       latitude: 19.4326,
       longitude: -99.1332,
       radiusM: 300,
@@ -220,7 +220,7 @@ describe('Los administradores crean y configuran sedes', () => {
     expect(saved.body).toMatchObject({ id: siteId, companyId: x.companyA.id, radiusM: 300 });
 
     // Una compañía no toca las sedes de otra.
-    await as(t, x.adminB).put(`/sites/${siteId}`, { latitude: 19, longitude: -99 }).expect(403);
+    await as(t, x.adminB).put(`/api/v1/sites/${siteId}`, { latitude: 19, longitude: -99 }).expect(403);
     await as(t, x.adminB)
       .post('/api/auth/axeda/site/create', { companyId: x.companyA.id, slug: 'ajena', name: 'Ajena' })
       .expect((r) => expect([403, 404]).toContain(r.status));
@@ -250,7 +250,7 @@ describe('Los administradores crean y configuran sedes', () => {
     });
     expect(own.status).toBe(200);
     await as(t, bizAdmin)
-      .put(`/sites/${own.body.id}`, { latitude: 25.6866, longitude: -100.3161 })
+      .put(`/api/v1/sites/${own.body.id}`, { latitude: 25.6866, longitude: -100.3161 })
       .expect(200);
 
     // Ni en otro negocio ni colgando directo de la compañía.
@@ -277,7 +277,7 @@ describe('Los administradores crean y configuran sedes', () => {
         name: 'No debería',
       });
       expect([403, 404]).toContain(r.status);
-      await as(t, who).put(`/sites/${x.siteA1.id}`, { latitude: 20, longitude: -103 }).expect(403);
+      await as(t, who).put(`/api/v1/sites/${x.siteA1.id}`, { latitude: 20, longitude: -103 }).expect(403);
     }
   });
 });

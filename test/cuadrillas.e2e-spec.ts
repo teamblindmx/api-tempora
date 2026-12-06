@@ -40,7 +40,7 @@ const setNow = (iso: string) => {
 };
 const site = () => x.siteA1.id;
 const leader = () => x.leaderA1;
-const path = (p: string, siteId = site()) => `/sites/${siteId}${p}`;
+const path = (p: string, siteId = site()) => `/api/v1/sites/${siteId}${p}`;
 const crews = () => as(t, leader()).get(path('/crews')).expect(200);
 const statusOf = (body: { entries: { person: { userId: string }; status: string }[] }, u: TestUser) =>
   body.entries.find((e) => e.person.userId === u.userId)?.status;
@@ -276,11 +276,11 @@ describe('Exportación a PDF', () => {
 
   it('el administrador lo baja de toda la compañía; otra compañía no', async () => {
     const res = await binary(
-      as(t, x.adminA).get(`/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`),
+      as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`),
     ).expect(200);
     expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     await as(t, x.adminB)
-      .get(`/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`)
+      .get(`/api/v1/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`)
       .expect(403);
   });
 });

@@ -28,14 +28,14 @@ const NEAR = { latitude: 20.6768, longitude: -103.3474, accuracyM: 12 };
 const setNow = (iso: string) => {
   clock.now = () => new Date(iso);
 };
-const summaryOf = (companyId: string, query = '') => `/companies/${companyId}/attendance/summary${query}`;
+const summaryOf = (companyId: string, query = '') => `/api/v1/companies/${companyId}/attendance/summary${query}`;
 
 type Row = { site: { id: string }; date: string; summary: Record<string, number> };
 const rowOf = (body: { sites: Row[] }, siteId: string) => body.sites.find((s) => s.site.id === siteId);
 
 const selfIn = async (user: TestUser, siteId: string, by: TestUser) => {
-  const code = (await as(t, by).post(`/sites/${siteId}/daily-code`).expect(201)).body.code as string;
-  await as(t, user).post(`/sites/${siteId}/attendance/check-in`, { code, location: NEAR }).expect(201);
+  const code = (await as(t, by).post(`/api/v1/sites/${siteId}/daily-code`).expect(201)).body.code as string;
+  await as(t, user).post(`/api/v1/sites/${siteId}/attendance/check-in`, { code, location: NEAR }).expect(201);
 };
 
 beforeAll(async () => {
@@ -72,11 +72,11 @@ beforeAll(async () => {
   await assign(bizAdmin, 'business-admin', { type: 'business', id: businessId });
 
   await as(t, x.adminA)
-    .put(`/sites/${x.siteA1.id}`, { ...SITE, radiusM: 300, shiftStart: '08:00', shiftEnd: '17:00' })
+    .put(`/api/v1/sites/${x.siteA1.id}`, { ...SITE, radiusM: 300, shiftStart: '08:00', shiftEnd: '17:00' })
     .expect(200);
-  await as(t, x.adminA).put(`/sites/${x.siteA2.id}`, SITE).expect(200);
-  await as(t, x.adminA).put(`/sites/${siteN1.id}`, SITE).expect(200);
-  await as(t, x.adminB).put(`/sites/${x.siteB1.id}`, SITE).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, SITE).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${siteN1.id}`, SITE).expect(200);
+  await as(t, x.adminB).put(`/api/v1/sites/${x.siteB1.id}`, SITE).expect(200);
   await acceptPrivacy(t, x.siteA1.id, x.workerA1, x.leaderA1);
   await acceptPrivacy(t, x.siteA2.id, workerA2);
   await acceptPrivacy(t, siteN1.id, workerN1);
@@ -127,7 +127,7 @@ describe('Resumen de jornada del gestor', () => {
   it('coincide con lo que ve el líder en el panel de su sede', async () => {
     const overview = await as(t, x.adminA).get(summaryOf(x.companyA.id)).expect(200);
     for (const siteId of [x.siteA1.id, x.siteA2.id, siteN1.id]) {
-      const panel = await as(t, x.adminA).get(`/sites/${siteId}/attendance/day`).expect(200);
+      const panel = await as(t, x.adminA).get(`/api/v1/sites/${siteId}/attendance/day`).expect(200);
       expect(rowOf(overview.body, siteId)?.summary).toEqual(panel.body.summary);
     }
   });
@@ -142,7 +142,7 @@ describe('Resumen de jornada del gestor', () => {
   });
 
   it('el administrador de negocio ve solo las sedes de su negocio', async () => {
-    const r = await as(t, bizAdmin).get(`/businesses/${businessId}/attendance/summary`).expect(200);
+    const r = await as(t, bizAdmin).get(`/api/v1/businesses/${businessId}/attendance/summary`).expect(200);
     expect(r.body.sites.map((s: Row) => s.site.id)).toEqual([siteN1.id]);
     expect(r.body.totals).toMatchObject({ expected: 1, arrived: 0, missing: 1 });
     expect(r.body.notConfigured).toEqual([]);
@@ -154,7 +154,7 @@ describe('Resumen de jornada del gestor', () => {
     expect(b.body.sites.map((s: Row) => s.site.id)).toEqual([x.siteB1.id]);
     expect(JSON.stringify(b.body)).not.toContain(x.siteA1.id);
     await as(t, x.adminB).get(summaryOf(x.companyA.id)).expect(403);
-    await as(t, x.adminB).get(`/businesses/${businessId}/attendance/summary`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/businesses/${businessId}/attendance/summary`).expect(403);
   });
 
   it('el líder, el trabajador y el dueño de la plataforma no lo ven; sin sesión es 401', async () => {

@@ -119,7 +119,7 @@ describe('Alta del piloto', () => {
     expect(t.outbox.get(adminEmail)).toMatch(/invitacion\?token=/);
 
     // El líder ya puede ver su sede con la configuración del archivo.
-    const site = await as(t, lider).get(`/sites/${first.siteId}`);
+    const site = await as(t, lider).get(`/api/v1/sites/${first.siteId}`);
     expect(site.status).toBe(200);
     expect(site.body).toMatchObject({
       radiusM: 250,
@@ -150,7 +150,7 @@ describe('Alta del piloto', () => {
       'already-invited',
     ]);
     expect(t.sms.has(phone)).toBe(false);
-    expect((await as(t, lider).get(`/sites/${first.siteId}`)).body.radiusM).toBe(300);
+    expect((await as(t, lider).get(`/api/v1/sites/${first.siteId}`)).body.radiusM).toBe(300);
     expect(await statutoryCount(first.companyId)).toBe(afterFirst);
 
     // Con resendInvitations, las pendientes se mandan otra vez.

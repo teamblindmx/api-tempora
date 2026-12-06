@@ -48,13 +48,13 @@ const leader = () => x.leaderA1;
 
 async function checkIn(user: TestUser, iso: string) {
   setNow(iso);
-  const code = (await as(t, leader()).post(`/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201))
+  const code = (await as(t, leader()).post(`/api/v1/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201))
     .body.code as string;
-  return as(t, user).post(`/sites/${site()}/attendance/check-in`, { code, location: NEAR }).expect(201);
+  return as(t, user).post(`/api/v1/sites/${site()}/attendance/check-in`, { code, location: NEAR }).expect(201);
 }
 function checkOut(user: TestUser, iso: string, body: object = {}) {
   setNow(iso);
-  return as(t, user).post(`/sites/${site()}/attendance/check-out`, { location: NEAR, ...body });
+  return as(t, user).post(`/api/v1/sites/${site()}/attendance/check-out`, { location: NEAR, ...body });
 }
 /** Un día de 08:00 a 17:00 más `extraMin` minutos (en UTC: 14:00Z a 23:00Z + extra). */
 async function workDay(user: TestUser, date: string, extraMin: number) {
@@ -62,14 +62,14 @@ async function workDay(user: TestUser, date: string, extraMin: number) {
   const out = new Date(Date.parse(`${date}T23:00:00Z`) + extraMin * 60_000).toISOString();
   await checkOut(user, out).expect(200);
 }
-const week = (date: string) => as(t, leader()).get(`/sites/${site()}/overtime/week?date=${date}`);
+const week = (date: string) => as(t, leader()).get(`/api/v1/sites/${site()}/overtime/week?date=${date}`);
 const personIn = (body: { items: { person: { userId: string } }[] }, u: TestUser) =>
   body.items.find((i) => i.person.userId === u.userId) as unknown as Record<string, unknown> & {
     totals: Record<string, number>;
     days: Record<string, unknown>[];
   };
-const notices = () => as(t, leader()).get(`/sites/${site()}/notices?status=all`).expect(200);
-const commission = (by: TestUser, body: object) => as(t, by).post(`/sites/${site()}/commissions`, body);
+const notices = () => as(t, leader()).get(`/api/v1/sites/${site()}/notices?status=all`).expect(200);
+const commission = (by: TestUser, body: object) => as(t, by).post(`/api/v1/sites/${site()}/commissions`, body);
 
 /** Acciones de auditoría de comisiones de una compañía (con RLS, como la API). */
 async function auditOf(companyId: string) {
@@ -118,7 +118,7 @@ beforeAll(async () => {
   for (const u of [beto, carla, dani, eva]) await assign(u, 'worker', site());
   await assign(encargado, 'acting-leader', site());
   await assign(workerB1, 'worker', x.siteB1.id);
-  await as(t, x.adminA).put(`/sites/${site()}`, A1).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${site()}`, A1).expect(200);
   await acceptPrivacy(t, site(), beto, carla, dani, eva);
 });
 afterAll(async () => {
@@ -181,10 +181,10 @@ describe('Horas extra dobles y triples (regla 15)', () => {
     setNow('2026-12-02T16:00:00Z');
     const manual = { userId: dani.userId, comment: 'Olvidó marcar ayer' };
     await as(t, leader())
-      .post(`/sites/${site()}/attendance/manual/check-in`, { ...manual, at: '2026-12-01T14:00:00Z' })
+      .post(`/api/v1/sites/${site()}/attendance/manual/check-in`, { ...manual, at: '2026-12-01T14:00:00Z' })
       .expect(201);
     await as(t, leader())
-      .post(`/sites/${site()}/attendance/manual/check-out`, {
+      .post(`/api/v1/sites/${site()}/attendance/manual/check-out`, {
         ...manual,
         workDate: '2026-12-01',
         at: '2026-12-02T03:30:00Z',
@@ -198,12 +198,12 @@ describe('Horas extra dobles y triples (regla 15)', () => {
   });
 
   it('la semana de nómina se configura por compañía (solo el administrador) y cambia el corte', async () => {
-    const get = await as(t, x.adminA).get(`/companies/${x.companyA.id}/settings`).expect(200);
+    const get = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/settings`).expect(200);
     expect(get.body).toMatchObject({ companyId: x.companyA.id, payrollWeekStart: 1, updatedAt: null });
-    await as(t, leader()).put(`/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 }).expect(403);
-    await as(t, x.adminA).put(`/companies/${x.companyA.id}/settings`, { payrollWeekStart: 7 }).expect(400);
+    await as(t, leader()).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 }).expect(403);
+    await as(t, x.adminA).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 7 }).expect(400);
     const put = await as(t, x.adminA)
-      .put(`/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 })
+      .put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 })
       .expect(200);
     expect(put.body).toMatchObject({ payrollWeekStart: 3, updatedBy: x.adminA.userId });
 
@@ -214,13 +214,13 @@ describe('Horas extra dobles y triples (regla 15)', () => {
     expect(b.totals).toMatchObject({ extraMinutes: 300, doubleMinutes: 300, tripleMinutes: 0 });
     expect(b.limit).toBe('ok');
 
-    await as(t, x.adminA).put(`/companies/${x.companyA.id}/settings`, { payrollWeekStart: 1 }).expect(200);
+    await as(t, x.adminA).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 1 }).expect(200);
   });
 
   it('el trabajador y el encargado no ven la semana de otros; la otra compañía tampoco', async () => {
-    await as(t, beto).get(`/sites/${site()}/overtime/week`).expect(403);
-    await as(t, x.adminB).get(`/sites/${site()}/overtime/week`).expect(403);
-    await as(t, encargado).get(`/sites/${site()}/overtime/week`).expect(200);
+    await as(t, beto).get(`/api/v1/sites/${site()}/overtime/week`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/sites/${site()}/overtime/week`).expect(403);
+    await as(t, encargado).get(`/api/v1/sites/${site()}/overtime/week`).expect(200);
   });
 });
 
@@ -246,7 +246,7 @@ describe('Comisiones (regla 11)', () => {
     expect(r.body).toMatchObject({ late: false, lateExcused: true, lateMinutes: 210 });
     expect(r.body.commission).toMatchObject({ id: c.body.id });
 
-    const panel = await as(t, leader()).get(`/sites/${site()}/attendance/day?date=2026-12-07`).expect(200);
+    const panel = await as(t, leader()).get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-07`).expect(200);
     expect(panel.body.summary.late).toBe(0);
   });
 
@@ -275,18 +275,18 @@ describe('Comisiones (regla 11)', () => {
       reason: 'Capacitación en la oficina central',
     }).expect(201);
     setNow('2026-12-09T18:00:00Z');
-    const panel = await as(t, leader()).get(`/sites/${site()}/attendance/day`).expect(200);
+    const panel = await as(t, leader()).get(`/api/v1/sites/${site()}/attendance/day`).expect(200);
     const d = panel.body.entries.find((e: { person: { userId: string } }) => e.person.userId === dani.userId);
     expect(d).toMatchObject({ status: 'commission', record: null });
     expect(d.commission).toMatchObject({ reason: 'Capacitación en la oficina central', endsAt: null });
     expect(panel.body.summary).toMatchObject({ commission: 1 });
 
-    const cal = await as(t, dani).get(`/sites/${site()}/attendance/me/calendar?month=2026-12`).expect(200);
+    const cal = await as(t, dani).get(`/api/v1/sites/${site()}/attendance/me/calendar?month=2026-12`).expect(200);
     const day = cal.body.days.find((c: { date: string }) => c.date === '2026-12-09');
     expect(day).toMatchObject({ status: 'commission', record: null });
     expect(cal.body.totals.commissionDays).toBe(1);
 
-    const me = await as(t, dani).get(`/sites/${site()}/attendance/me`).expect(200);
+    const me = await as(t, dani).get(`/api/v1/sites/${site()}/attendance/me`).expect(200);
     expect(me.body.commission).toMatchObject({ workDate: '2026-12-09' });
   });
 
@@ -296,20 +296,20 @@ describe('Comisiones (regla 11)', () => {
     const dup = await commission(leader(), body).expect(409);
     expect(dup.body.code).toBe('TEMPORA_COMMISSION_EXISTS');
 
-    const list = await as(t, leader()).get(`/sites/${site()}/commissions`).expect(200);
+    const list = await as(t, leader()).get(`/api/v1/sites/${site()}/commissions`).expect(200);
     const mine = list.body.items.find((i: { person: { userId: string } }) => i.person.userId === dani.userId);
     await as(t, leader())
-      .post(`/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'x' })
+      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'x' })
       .expect(400);
     const cancelled = await as(t, leader())
-      .post(`/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
+      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
       .expect(200);
     expect(cancelled.body).toMatchObject({
       cancelledBy: leader().userId,
       cancelReason: 'Se marcó por error',
     });
     const again = await as(t, leader())
-      .post(`/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
+      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
       .expect(409);
     expect(again.body.code).toBe('TEMPORA_COMMISSION_CANCELLED');
     await commission(leader(), body).expect(201);
@@ -340,7 +340,7 @@ describe('Exportación (ADR 0018)', () => {
   it('el Excel trae dobles y triples por día y en el resumen, y la hoja de comisiones', async () => {
     setNow('2026-12-10T18:00:00Z');
     const res = await binary(
-      as(t, x.adminA).get(`/sites/${site()}/attendance/export?from=2026-11-30&to=2026-12-09`),
+      as(t, x.adminA).get(`/api/v1/sites/${site()}/attendance/export?from=2026-11-30&to=2026-12-09`),
     ).expect(200);
     const text = xlsxText(res.body as Buffer);
     for (const s of [

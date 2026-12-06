@@ -46,7 +46,7 @@ afterAll(async () => {
 
 describe('Roles asignables', () => {
   it('el administrador de compañía recibe los roles de menor a mayor autoridad, con su id', async () => {
-    const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/assignable-roles`).expect(200);
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(200);
     const keys = keysOf(r.body.items);
     expect(keys.slice(0, 2)).toEqual(['worker', 'leader']);
     expect(keys).toEqual(expect.arrayContaining(['hr', 'business-admin', 'company-admin']));
@@ -61,9 +61,9 @@ describe('Roles asignables', () => {
   });
 
   it('el administrador de negocio ofrece menos roles que el de compañía, en su negocio y sus sedes', async () => {
-    const company = await as(t, x.adminA).get(`/companies/${x.companyA.id}/assignable-roles`).expect(200);
-    const business = await as(t, bizAdmin).get(`/businesses/${businessId}/assignable-roles`).expect(200);
-    const site = await as(t, bizAdmin).get(`/sites/${businessSiteId}/assignable-roles`).expect(200);
+    const company = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(200);
+    const business = await as(t, bizAdmin).get(`/api/v1/businesses/${businessId}/assignable-roles`).expect(200);
+    const site = await as(t, bizAdmin).get(`/api/v1/sites/${businessSiteId}/assignable-roles`).expect(200);
     expect(keysOf(business.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
     expect(keysOf(business.body.items)).not.toContain('company-admin');
     expect(keysOf(business.body.items).length).toBeLessThanOrEqual(keysOf(company.body.items).length);
@@ -71,12 +71,12 @@ describe('Roles asignables', () => {
   });
 
   it('el líder solo puede ofrecer trabajador en su sede (nunca líder ni administrador)', async () => {
-    const r = await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(200);
+    const r = await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}/assignable-roles`).expect(200);
     expect(keysOf(r.body.items)).toEqual(['worker']);
   });
 
   it('lo que se ofrece coincide con lo que el servidor permite al invitar', async () => {
-    const offered = await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(200);
+    const offered = await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}/assignable-roles`).expect(200);
     for (const [i, role] of (offered.body.items as Item[]).entries()) {
       await as(t, x.leaderA1)
         .post('/api/auth/axeda/invitation/create', {
@@ -98,27 +98,27 @@ describe('Roles asignables', () => {
   });
 
   it('en una sede ajena el líder no puede ver los roles', async () => {
-    await as(t, x.leaderA1).get(`/sites/${x.siteA2.id}/assignable-roles`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA2.id}/assignable-roles`).expect(403);
   });
 
   it('el líder no consulta roles a nivel compañía ni negocio', async () => {
-    await as(t, x.leaderA1).get(`/companies/${x.companyA.id}/assignable-roles`).expect(403);
-    await as(t, x.leaderA1).get(`/businesses/${businessId}/assignable-roles`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/businesses/${businessId}/assignable-roles`).expect(403);
   });
 
   it('el trabajador no ve los roles asignables', async () => {
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/assignable-roles`).expect(403);
   });
 
   it('no cruza compañías ni negocios', async () => {
-    await as(t, x.adminB).get(`/companies/${x.companyA.id}/assignable-roles`).expect(403);
-    await as(t, x.adminB).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(403);
-    await as(t, bizAdmin).get(`/companies/${x.companyA.id}/assignable-roles`).expect(403);
-    await as(t, bizAdmin).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/sites/${x.siteA1.id}/assignable-roles`).expect(403);
+    await as(t, bizAdmin).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(403);
+    await as(t, bizAdmin).get(`/api/v1/sites/${x.siteA1.id}/assignable-roles`).expect(403);
   });
 
   it('exige sesión', async () => {
     const { default: request } = await import('supertest');
-    await request(t.server).get(`/companies/${x.companyA.id}/assignable-roles`).expect(401);
+    await request(t.server).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(401);
   });
 });

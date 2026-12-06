@@ -1,5 +1,5 @@
-import { type ArgumentsHost, Catch, type ExceptionFilter, Logger } from '@nestjs/common';
-import type { Response } from 'express';
+import { type ArgumentsHost, Catch, type ExceptionFilter, Logger, NotFoundException } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { toProblem } from './problem.js';
 import { requestIdOf } from './request-id.js';
 
@@ -24,4 +24,15 @@ export class ProblemFilter implements ExceptionFilter {
     // Las cabeceras que puso el limitador (Retry-After) ya están en `res` y se conservan.
     res.status(problem.status).type('application/problem+json').send(JSON.stringify(problem));
   }
+}
+
+/**
+ * Último manejador de Express: una ruta que ningún controlador conoce (fuera del prefijo de la API Nest
+ * ya no la ve) responde el mismo 404 en problem+json, no la página HTML por defecto.
+ */
+export function notFoundHandler(_req: Request, res: Response) {
+  res
+    .status(404)
+    .type('application/problem+json')
+    .send(JSON.stringify(toProblem(new NotFoundException(), requestIdOf(res))));
 }

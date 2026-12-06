@@ -34,7 +34,7 @@ const setNow = (iso: string) => {
   clock.now = () => new Date(iso);
 };
 const site = () => x.siteA1.id;
-const path = (p: string, siteId = site()) => `/sites/${siteId}${p}`;
+const path = (p: string, siteId = site()) => `/api/v1/sites/${siteId}${p}`;
 
 /** Una suscripción como la da `PushSubscription.toJSON()`. */
 const sub = (name: string, host = 'https://fcm.googleapis.com/fcm/send/') => ({
@@ -68,7 +68,7 @@ beforeAll(async () => {
   await assign(ana, 'worker', { type: 'site', id: site() });
   await assign(leaderA2, 'leader', { type: 'site', id: x.siteA2.id });
   await assign(rh, 'hr', { type: 'company', id: x.companyA.id });
-  await as(t, x.adminA).put(`/sites/${site()}`, A1).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${site()}`, A1).expect(200);
   await acceptPrivacy(t, site(), ana);
 });
 afterAll(async () => {
@@ -77,7 +77,7 @@ afterAll(async () => {
 
 describe('Suscripciones', () => {
   it('la llave pública: en pruebas (consola) no hay push de verdad', async () => {
-    const res = await request(t.server).get('/push/public-key').expect(200);
+    const res = await request(t.server).get('/api/v1/push/public-key').expect(200);
     expect(res.body).toEqual({ enabled: false, publicKey: null });
   });
 

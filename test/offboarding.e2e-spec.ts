@@ -19,9 +19,9 @@ let customRoleId: string;
 
 type Assignment = { id: string; roleKey: string; scope: { type: string; id: string } };
 const offboard = (by: TestUser, companyId: string, userId: string, body: object = {}) =>
-  as(t, by).post(`/companies/${companyId}/employees/${userId}/offboard`, body);
+  as(t, by).post(`/api/v1/companies/${companyId}/employees/${userId}/offboard`, body);
 const assignmentsOf = async (companyId: string, userId: string) => {
-  const r = await as(t, x.adminA).get(`/companies/${companyId}/employees/${userId}`);
+  const r = await as(t, x.adminA).get(`/api/v1/companies/${companyId}/employees/${userId}`);
   return r.status === 200 ? (r.body.assignments as Assignment[]) : null;
 };
 const assign = (u: TestUser, roleId: string, scope: { type: 'company' | 'business' | 'site'; id: string }) =>
@@ -82,7 +82,7 @@ describe('Baja de personas', () => {
     await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
     await offboard(x.adminA, x.companyA.id, u.userId, { reason: 'Fin de contrato' }).expect(200);
     const audit = await as(t, x.adminA)
-      .get(`/companies/${x.companyA.id}/audit?action=employee.offboard&targetId=${u.userId}`)
+      .get(`/api/v1/companies/${x.companyA.id}/audit?action=employee.offboard&targetId=${u.userId}`)
       .expect(200);
     expect(audit.body).toHaveLength(1);
     expect(audit.body[0]).toMatchObject({
@@ -97,14 +97,14 @@ describe('Baja de personas', () => {
     const u = await newUser('bajaRH', 4);
     await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
     await as(t, x.adminA)
-      .put(`/companies/${x.companyA.id}/employees/${u.userId}`, { department: 'Almacén' })
+      .put(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}`, { department: 'Almacén' })
       .expect(200);
     await offboard(x.adminA, x.companyA.id, u.userId).expect(200);
     const { rows } = await t.auth.pool.query(`SELECT 1 FROM "user" WHERE id = $1`, [u.userId]);
     expect(rows).toHaveLength(1);
     // Si vuelve a ser parte de la compañía, sus datos siguen ahí.
     await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
-    const back = await as(t, x.adminA).get(`/companies/${x.companyA.id}/employees/${u.userId}`).expect(200);
+    const back = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}`).expect(200);
     expect(back.body.profile).toMatchObject({ department: 'Almacén' });
   });
 
@@ -113,7 +113,7 @@ describe('Baja de personas', () => {
     await assign(u, x.roleId('worker'), { type: 'site', id: businessSiteId });
     await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
     const r = await as(t, bizAdmin)
-      .post(`/businesses/${businessId}/employees/${u.userId}/offboard`, {})
+      .post(`/api/v1/businesses/${businessId}/employees/${u.userId}/offboard`, {})
       .expect(200);
     expect(r.body.revoked.map((a: Assignment) => a.scope.id)).toEqual([businessSiteId]);
     // Su asignación en otra sede de la compañía no se toca.
@@ -126,7 +126,7 @@ describe('Baja de personas', () => {
     await assign(u, x.roleId('worker'), { type: 'site', id: businessSiteId });
     await assign(u, customRoleId, { type: 'business', id: businessId });
     const r = await as(t, bizAdmin)
-      .post(`/businesses/${businessId}/employees/${u.userId}/offboard`, {})
+      .post(`/api/v1/businesses/${businessId}/employees/${u.userId}/offboard`, {})
       .expect(200);
     expect(r.body.revoked.map((a: Assignment) => a.roleKey)).toEqual(['worker']);
     expect(r.body.skipped).toEqual([expect.objectContaining({ reason: 'not-allowed' })]);
@@ -140,7 +140,7 @@ describe('Baja de personas', () => {
     const u = await newUser('bajaSolo', 7);
     await assign(u, customRoleId, { type: 'business', id: businessId });
     const r = await as(t, bizAdmin)
-      .post(`/businesses/${businessId}/employees/${u.userId}/offboard`, {})
+      .post(`/api/v1/businesses/${businessId}/employees/${u.userId}/offboard`, {})
       .expect(403);
     expect(r.body.code).toBe('TEMPORA_GRANT_FORBIDDEN');
     expect(await assignmentsOf(x.companyA.id, u.userId)).toHaveLength(1);
@@ -160,7 +160,7 @@ describe('Baja de personas', () => {
     await offboard(x.adminA, x.companyA.id, 'no-existe').expect(404);
     // Una persona de la compañía A tampoco se da de baja desde el negocio si no tiene nada ahí.
     await as(t, bizAdmin)
-      .post(`/businesses/${businessId}/employees/${x.workerA1.userId}/offboard`, {})
+      .post(`/api/v1/businesses/${businessId}/employees/${x.workerA1.userId}/offboard`, {})
       .expect(404);
   });
 
@@ -172,7 +172,7 @@ describe('Baja de personas', () => {
     for (const who of [x.leaderA1, x.workerA1, x.owner]) {
       await offboard(who, x.companyA.id, u.userId).expect(403);
     }
-    await request(t.server).post(`/companies/${x.companyA.id}/employees/${u.userId}/offboard`).expect(401);
+    await request(t.server).post(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}/offboard`).expect(401);
     expect(await assignmentsOf(x.companyA.id, u.userId)).toHaveLength(1);
   });
 

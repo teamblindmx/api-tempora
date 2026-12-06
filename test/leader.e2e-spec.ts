@@ -36,14 +36,14 @@ const setNow = (iso: string) => {
 };
 
 const day = (by: TestUser, date?: string, siteId = x.siteA1.id) =>
-  as(t, by).get(`/sites/${siteId}/attendance/day${date ? `?date=${date}` : ''}`);
+  as(t, by).get(`/api/v1/sites/${siteId}/attendance/day${date ? `?date=${date}` : ''}`);
 const manualIn = (by: TestUser, body: object, siteId = x.siteA1.id) =>
-  as(t, by).post(`/sites/${siteId}/attendance/manual/check-in`, body);
+  as(t, by).post(`/api/v1/sites/${siteId}/attendance/manual/check-in`, body);
 const manualOut = (by: TestUser, body: object, siteId = x.siteA1.id) =>
-  as(t, by).post(`/sites/${siteId}/attendance/manual/check-out`, body);
+  as(t, by).post(`/api/v1/sites/${siteId}/attendance/manual/check-out`, body);
 const selfIn = async (user: TestUser, siteId = x.siteA1.id, leader = x.leaderA1) => {
-  const code = (await as(t, leader).post(`/sites/${siteId}/daily-code`).expect(201)).body.code as string;
-  return as(t, user).post(`/sites/${siteId}/attendance/check-in`, { code, location: NEAR }).expect(201);
+  const code = (await as(t, leader).post(`/api/v1/sites/${siteId}/daily-code`).expect(201)).body.code as string;
+  return as(t, user).post(`/api/v1/sites/${siteId}/attendance/check-in`, { code, location: NEAR }).expect(201);
 };
 
 /** Todo el texto de un .xlsx (celdas de todas las hojas), para buscar nombres. */
@@ -115,11 +115,11 @@ beforeAll(async () => {
   await assign(workerN1, 'worker', { type: 'site', id: siteN1.id });
 
   await as(t, x.adminA)
-    .put(`/sites/${x.siteA1.id}`, { ...SITE, radiusM: 300, shiftStart: '08:00', shiftEnd: '17:00' })
+    .put(`/api/v1/sites/${x.siteA1.id}`, { ...SITE, radiusM: 300, shiftStart: '08:00', shiftEnd: '17:00' })
     .expect(200);
-  await as(t, x.adminA).put(`/sites/${x.siteA2.id}`, SITE).expect(200);
-  await as(t, x.adminA).put(`/sites/${siteN1.id}`, SITE).expect(200);
-  await as(t, x.adminB).put(`/sites/${x.siteB1.id}`, SITE).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, SITE).expect(200);
+  await as(t, x.adminA).put(`/api/v1/sites/${siteN1.id}`, SITE).expect(200);
+  await as(t, x.adminB).put(`/api/v1/sites/${x.siteB1.id}`, SITE).expect(200);
   await acceptPrivacy(t, x.siteA1.id, x.workerA1, x.leaderA1, ana);
   await acceptPrivacy(t, x.siteA2.id, workerA2);
   await acceptPrivacy(t, x.siteB1.id, workerB1);
@@ -175,7 +175,7 @@ describe('Panel del líder', () => {
     await day(x.leaderA1, undefined, x.siteB1.id).expect(403);
     await day(x.adminB).expect(403);
     await day(x.owner).expect(403);
-    await request(t.server).get(`/sites/${x.siteA1.id}/attendance/day`).expect(401);
+    await request(t.server).get(`/api/v1/sites/${x.siteA1.id}/attendance/day`).expect(401);
   });
 
   it('nunca muestra gente ni jornadas de otra compañía', async () => {
@@ -214,7 +214,7 @@ describe('Marcado manual', () => {
     expect(panel.body.summary.manual).toBe(1);
 
     // La trabajadora lo ve en su jornada y ya no puede marcar entrada ese día.
-    const mine = await as(t, ana).get(`/sites/${x.siteA1.id}/attendance/me`).expect(200);
+    const mine = await as(t, ana).get(`/api/v1/sites/${x.siteA1.id}/attendance/me`).expect(200);
     expect(mine.body.record).toMatchObject({ checkInSource: 'manual', checkInBy: x.leaderA1.userId });
     expect(
       (await manualIn(x.leaderA1, { userId: ana.userId, comment: 'Otra vez' }).expect(409)).body.code,
@@ -339,7 +339,7 @@ describe('Calendario', () => {
   it('el trabajador ve su mes: días con jornada, sin registro y futuros, con totales', async () => {
     setNow('2026-12-10T15:00:00Z');
     const r = await as(t, x.workerA1)
-      .get(`/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-12`)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-12`)
       .expect(200);
     expect(r.body).toMatchObject({ month: '2026-12', today: '2026-12-10', userId: x.workerA1.userId });
     expect(r.body.days).toHaveLength(31);
@@ -357,18 +357,18 @@ describe('Calendario', () => {
 
   it('sin mes, el actual; el líder ve el de un trabajador; nadie más', async () => {
     setNow('2026-12-10T15:00:00Z');
-    const mine = await as(t, ana).get(`/sites/${x.siteA1.id}/attendance/me/calendar`).expect(200);
+    const mine = await as(t, ana).get(`/api/v1/sites/${x.siteA1.id}/attendance/me/calendar`).expect(200);
     expect(mine.body.month).toBe('2026-12');
     const leader = await as(t, x.leaderA1)
-      .get(`/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)
       .expect(200);
     expect(leader.body.totals.daysWorked).toBe(mine.body.totals.daysWorked);
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
-    await as(t, x.adminB).get(`/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-1`).expect(400);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-1`).expect(400);
     // Por la sede de B no se ve nada de A, aunque se pida el mismo usuario.
     const fromB = await as(t, x.adminB)
-      .get(`/sites/${x.siteB1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)
+      .get(`/api/v1/sites/${x.siteB1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)
       .expect(200);
     expect(fromB.body.totals.daysWorked).toBe(0);
   });
@@ -380,7 +380,7 @@ describe('Exportación a Excel', () => {
     await selfIn(workerN1, siteN1.id, x.adminA);
     const r = await exportOf(
       x.adminA,
-      `/companies/${x.companyA.id}/attendance/export?from=2026-12-01&to=2026-12-15`,
+      `/api/v1/companies/${x.companyA.id}/attendance/export?from=2026-12-01&to=2026-12-15`,
     ).expect(200);
     expect(r.headers['content-type']).toContain('spreadsheetml');
     expect(r.headers['content-disposition']).toBe(
@@ -408,7 +408,7 @@ describe('Exportación a Excel', () => {
       (
         await exportOf(
           x.adminA,
-          `/sites/${x.siteA1.id}/attendance/export?from=2026-12-01&to=2026-12-15`,
+          `/api/v1/sites/${x.siteA1.id}/attendance/export?from=2026-12-01&to=2026-12-15`,
         ).expect(200)
       ).body as Buffer,
     );
@@ -418,7 +418,7 @@ describe('Exportación a Excel', () => {
       (
         await exportOf(
           businessAdmin,
-          `/businesses/${siteN1.businessId}/attendance/export?from=2026-12-01&to=2026-12-15`,
+          `/api/v1/businesses/${siteN1.businessId}/attendance/export?from=2026-12-01&to=2026-12-15`,
         ).expect(200)
       ).body as Buffer,
     );
@@ -428,15 +428,15 @@ describe('Exportación a Excel', () => {
 
   it('el líder, el trabajador, otra compañía y el dueño de la plataforma no exportan', async () => {
     const q = '?from=2026-12-01&to=2026-12-15';
-    await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/attendance/export${q}`).expect(403);
-    await as(t, x.workerA1).get(`/sites/${x.siteA1.id}/attendance/export${q}`).expect(403);
-    await as(t, x.adminB).get(`/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
-    await as(t, businessAdmin).get(`/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
-    await as(t, x.owner).get(`/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
+    await as(t, x.leaderA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/export${q}`).expect(403);
+    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/export${q}`).expect(403);
+    await as(t, x.adminB).get(`/api/v1/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
+    await as(t, businessAdmin).get(`/api/v1/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
+    await as(t, x.owner).get(`/api/v1/companies/${x.companyA.id}/attendance/export${q}`).expect(403);
   });
 
   it('el rango es obligatorio, en orden y de hasta 62 días; cada exportación se audita', async () => {
-    const base = `/companies/${x.companyA.id}/attendance/export`;
+    const base = `/api/v1/companies/${x.companyA.id}/attendance/export`;
     await as(t, x.adminA).get(base).expect(400);
     expect((await as(t, x.adminA).get(`${base}?from=2026-12-15&to=2026-12-01`).expect(422)).body.code).toBe(
       'TEMPORA_RANGE_INVALID',
@@ -451,14 +451,14 @@ describe('Exportación a Excel', () => {
   it('OpenAPI documenta las rutas nuevas', () => {
     const paths = Object.keys(t.openapi['paths'] as object);
     for (const p of [
-      '/sites/{siteId}/attendance/day',
-      '/sites/{siteId}/attendance/manual/check-in',
-      '/sites/{siteId}/attendance/manual/check-out',
-      '/sites/{siteId}/attendance/me/calendar',
-      '/sites/{siteId}/attendance/users/{userId}/calendar',
-      '/sites/{siteId}/attendance/export',
-      '/businesses/{businessId}/attendance/export',
-      '/companies/{companyId}/attendance/export',
+      '/api/v1/sites/{siteId}/attendance/day',
+      '/api/v1/sites/{siteId}/attendance/manual/check-in',
+      '/api/v1/sites/{siteId}/attendance/manual/check-out',
+      '/api/v1/sites/{siteId}/attendance/me/calendar',
+      '/api/v1/sites/{siteId}/attendance/users/{userId}/calendar',
+      '/api/v1/sites/{siteId}/attendance/export',
+      '/api/v1/businesses/{businessId}/attendance/export',
+      '/api/v1/companies/{companyId}/attendance/export',
     ]) {
       expect(paths).toContain(p);
     }
