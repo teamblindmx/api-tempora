@@ -182,23 +182,37 @@ Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
 Quién es una persona, su rol, las compañías, negocios y sedes y las invitaciones viven en Axeda
 (`/api/auth/axeda/...`). Tempora agrega lo siguiente.
 
-| Ruta                                                            | Permiso           | Qué hace                                                                  |
-| --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------- |
-| `GET /companies/:companyId/employees?q=&siteId=&limit=&offset=` | `employee:read`   | Personas de la compañía con rol, lugar y datos de RH (`{ items, total }`) |
-| `GET /businesses/:businessId/employees`                         | `employee:read`   | Lo mismo, del negocio                                                     |
-| `GET /sites/:siteId/employees`                                  | `employee:read`   | Lo mismo, de la sede (el líder ve solo la suya)                           |
-| `GET .../employees/:userId`                                     | `employee:read`   | Una persona (404 si no tiene un rol en ese lugar)                         |
-| `PUT /companies/:companyId/employees/:userId`                   | `employee:manage` | Captura `{ department?, position?, photoUrl?, siteId? }`                  |
-| `PUT /businesses/:businessId/employees/:userId`                 | `employee:manage` | Lo mismo, solo con sedes del negocio                                      |
+| Ruta                                                            | Permiso           | Qué hace                                                                     |
+| --------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `GET /companies/:companyId/employees?q=&siteId=&limit=&offset=` | `employee:read`   | Personas de la compañía con rol, lugar y datos de RH (`{ items, total }`)    |
+| `GET /businesses/:businessId/employees`                         | `employee:read`   | Lo mismo, del negocio                                                        |
+| `GET /sites/:siteId/employees`                                  | `employee:read`   | Lo mismo, de la sede (el líder ve solo la suya)                              |
+| `GET .../employees/:userId`                                     | `employee:read`   | Una persona (404 si no tiene un rol en ese lugar)                            |
+| `PUT /companies/:companyId/employees/:userId`                   | `employee:manage` | Captura `{ department?, position?, photoUrl?, siteId? }`                     |
+| `PUT /businesses/:businessId/employees/:userId`                 | `employee:manage` | Lo mismo, solo con sedes del negocio                                         |
+| `POST .../employees/:userId/offboard` (compañía o negocio)      | `employee:manage` | Da de baja: quita sus roles del lugar `{ reason? }` → `{ revoked, skipped }` |
+| `GET .../assignable-roles` (compañía, negocio o sede)           | `employee:read`   | Roles que quien consulta puede ofrecer al invitar o asignar                  |
+| `GET /companies/:companyId/sites/overview` (y de negocio)       | `site:read`       | Todas las sedes de Axeda con nombre, estado y si ya están configuradas       |
+| `GET /companies/:companyId/attendance/summary` (y de negocio)   | `attendance:read` | Resumen del día por sede y total, más las sedes sin configurar               |
 
 - En el `PUT`, lo que no se manda se queda igual y `null` lo borra. `photoUrl` debe ser `https`. `siteId`
   es la sede base: de la compañía (o del negocio) y con ubicación ya configurada. Errores:
   `TEMPORA_EMPLOYEE_NOT_FOUND`, `TEMPORA_EMPLOYEE_SITE_NOT_IN_SCOPE`, `TEMPORA_EMPLOYEE_SITE_NOT_CONFIGURED`.
-- Alta de una persona: `POST /api/auth/axeda/invitation/create` (correo o teléfono, con rol y sede). Baja:
-  `POST /api/auth/axeda/assignment/revoke`. Ambas pasan por la política de roles de abajo.
+- Alta de una persona: `POST /api/auth/axeda/invitation/create` (correo o teléfono, con rol y sede); los
+  roles que se pueden ofrecer salen de `assignable-roles`, que aplica la misma política que el servidor.
+  Baja: `.../offboard` quita de una vez todos sus roles en el lugar (o `assignment/revoke` uno por uno).
+  Aplica la política de roles rol por rol: lo que no puedes quitar va en `skipped` y, si no puedes quitar
+  ninguno, es 403 `TEMPORA_GRANT_FORBIDDEN`. Nadie se da de baja a sí mismo (422). Sus datos de RH y su
+  asistencia se conservan.
 - Sedes: el administrador de compañía o de negocio crea la sede con `POST /api/auth/axeda/site/create` y le
   pone ubicación, radio y horario con `PUT /sites/:siteId`. El líder no cambia la ubicación de su sede.
-- Cada captura de perfil queda en la bitácora (`GET /companies/:companyId/audit`) con el valor anterior.
+- Cada captura de perfil y cada baja queda en la bitácora con el valor anterior.
+- Bitácora: `GET /companies/:companyId/audit?action=&targetType=&targetId=&actorUserId=&from=&to=&before=&limit=`
+  (`action` acepta prefijo, como `attendance.`; `from`/`to` son fechas ISO). Devuelve un arreglo, de lo más
+  reciente a lo más antiguo, con `actorName`; para la página siguiente se manda `before` con el `id` de la
+  última entrada recibida.
+- Resumen de jornada del gestor: `?date=YYYY-MM-DD` es el día en la zona de cada sede (sin él, hoy en cada
+  una); las cifras son las mismas del panel del líder (`GET /sites/:siteId/attendance/day`), que da el detalle.
 
 ### Jornada: código diario, entrada y salida
 
