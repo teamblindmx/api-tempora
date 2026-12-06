@@ -304,6 +304,23 @@ export const PanelEntrySchema = z.object({
   commission: CommissionSchema.nullable(),
 });
 
+/** Conteos de un día en una sede (o la suma de varias). */
+export const DaySummarySchema = z.object({
+  expected: z.number().int(),
+  arrived: z.number().int(),
+  missing: z.number().int(),
+  /** En comisión sin jornada marcada (regla 11). */
+  commission: z.number().int(),
+  /** Sin jornada en su descanso o en festivo (ADR 0020). */
+  dayOff: z.number().int(),
+  open: z.number().int(),
+  closed: z.number().int(),
+  pendingExit: z.number().int(),
+  needsReview: z.number().int(),
+  manual: z.number().int(),
+  late: z.number().int(),
+});
+
 export class SiteDayDto extends createZodDto(
   z.object({
     siteId: z.string(),
@@ -314,21 +331,7 @@ export class SiteDayDto extends createZodDto(
     lateToleranceMin: z.number().int(),
     /** En un descanso o festivo, quien "falta" no tenía que venir. */
     day: DayInfoSchema,
-    summary: z.object({
-      expected: z.number().int(),
-      arrived: z.number().int(),
-      missing: z.number().int(),
-      /** En comisión sin jornada marcada (regla 11). */
-      commission: z.number().int(),
-      /** Sin jornada en su descanso o en festivo (ADR 0020). */
-      dayOff: z.number().int(),
-      open: z.number().int(),
-      closed: z.number().int(),
-      pendingExit: z.number().int(),
-      needsReview: z.number().int(),
-      manual: z.number().int(),
-      late: z.number().int(),
-    }),
+    summary: DaySummarySchema,
     /** Primero quien falta, luego quien está dentro, luego quien ya salió; por nombre. */
     entries: z.array(PanelEntrySchema),
     /** Jornadas de días anteriores (hasta 31) que quedaron sin salida: las cierra el líder. */
@@ -892,5 +895,34 @@ export class CrewListDto extends createZodDto(
     items: z.array(z.object({ crew: CrewSchema, members: z.array(PersonSchema) })),
     /** Personas de la sede que no están en ninguna cuadrilla. */
     withoutCrew: z.array(PersonSchema),
+  }),
+) {}
+
+const OverviewSiteRef = z.object({
+  id: z.string(),
+  name: z.string(),
+  businessId: z.string().nullable(),
+  businessName: z.string().nullable(),
+});
+
+/** Resumen del día de todas las sedes de una compañía o de un negocio. */
+export class AttendanceOverviewDto extends createZodDto(
+  z.object({
+    sites: z.array(
+      z.object({
+        site: OverviewSiteRef,
+        /** Día consultado, en la zona de la sede. */
+        date: z.string(),
+        today: z.string(),
+        timezone: z.string(),
+        shift: z.object({ start: z.string(), end: z.string() }).nullable(),
+        day: DayInfoSchema,
+        summary: DaySummarySchema,
+      }),
+    ),
+    /** La suma de las sedes de la lista. */
+    totals: DaySummarySchema,
+    /** Sedes activas sin ubicación ni horario en Tempora: aún no registran jornada. */
+    notConfigured: z.array(OverviewSiteRef),
   }),
 ) {}

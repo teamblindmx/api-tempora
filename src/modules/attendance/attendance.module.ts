@@ -45,6 +45,9 @@ import { ActingLeaderService } from './acting-leader.service.js';
 import { SiteTransferService } from './site-transfer.service.js';
 import { PeopleDirectory } from './people.js';
 import { NoticeService } from './notices.service.js';
+import { OVERVIEW_CONTROLLERS } from './overview.controllers.js';
+import { OverviewService } from './overview.service.js';
+import { SitesModule } from '../sites/sites.module.js';
 import { REVIEW_CONTROLLERS } from './review.controllers.js';
 import { RULES_CONTROLLERS } from './rules.controllers.js';
 
@@ -158,6 +161,7 @@ class AttendanceController {
         storage,
       }),
     }),
+    SitesModule,
   ],
   controllers: [
     DailyCodeController,
@@ -165,6 +169,7 @@ class AttendanceController {
     ...LEADER_CONTROLLERS,
     ...RULES_CONTROLLERS,
     ...REVIEW_CONTROLLERS,
+    ...OVERVIEW_CONTROLLERS,
   ],
   providers: [
     AttendanceService,
@@ -181,6 +186,7 @@ class AttendanceController {
     HolidaysService,
     CorrectionService,
     NoticeService,
+    OverviewService,
     PeopleDirectory,
     PerUserThrottlerGuard,
   ],

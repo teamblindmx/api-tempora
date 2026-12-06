@@ -111,5 +111,6 @@ class SitesController {
   imports: [AuditModule],
   controllers: [SitesController],
   providers: [SitesRepository, SitesDirectory],
+  exports: [SitesDirectory],
 })
 export class SitesModule {}

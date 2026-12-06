@@ -75,8 +75,12 @@ export class LeaderService {
   }
 
   /** Quién llegó y quién falta en la sede un día (hoy por defecto), y las salidas pendientes. */
-  async day(date: string | undefined) {
-    const { siteId } = this.context();
+  day(date: string | undefined) {
+    return this.dayFor(this.context().siteId, date);
+  }
+
+  /** Lo mismo de una sede cualquiera: lo usa también el resumen de la compañía o del negocio. */
+  async dayFor(siteId: string, date: string | undefined) {
     const now = this.clock.now();
     const roster = await this.people.siteRoster(siteId, now);
     const { site, day, today, records, unclosed, info, auths, commissions, rest } = await this.loadDay(
