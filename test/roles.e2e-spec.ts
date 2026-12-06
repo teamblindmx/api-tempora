@@ -48,8 +48,11 @@ describe('Roles asignables', () => {
   it('el administrador de compañía recibe los roles de menor a mayor autoridad, con su id', async () => {
     const r = await as(t, x.adminA).get(`/companies/${x.companyA.id}/assignable-roles`).expect(200);
     const keys = keysOf(r.body.items);
-    expect(keys.slice(0, 3)).toEqual(['worker', 'acting-leader', 'leader']);
-    expect(keys).toContain('business-admin');
+    expect(keys.slice(0, 2)).toEqual(['worker', 'leader']);
+    expect(keys).toEqual(expect.arrayContaining(['hr', 'business-admin', 'company-admin']));
+    // El encargado se designa en su propia ruta y el propietario solo lo cambia la plataforma.
+    expect(keys).not.toContain('acting-leader');
+    expect(keys).not.toContain('owner');
     for (const item of r.body.items as Item[]) {
       expect(item.id).toBe(x.roleId(item.key as Parameters<Tenants['roleId']>[0]));
       expect(item.name).toBeTruthy();
@@ -61,17 +64,15 @@ describe('Roles asignables', () => {
     const company = await as(t, x.adminA).get(`/companies/${x.companyA.id}/assignable-roles`).expect(200);
     const business = await as(t, bizAdmin).get(`/businesses/${businessId}/assignable-roles`).expect(200);
     const site = await as(t, bizAdmin).get(`/sites/${businessSiteId}/assignable-roles`).expect(200);
-    expect(keysOf(business.body.items)).toEqual(
-      expect.arrayContaining(['worker', 'acting-leader', 'leader']),
-    );
+    expect(keysOf(business.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
     expect(keysOf(business.body.items)).not.toContain('company-admin');
     expect(keysOf(business.body.items).length).toBeLessThanOrEqual(keysOf(company.body.items).length);
-    expect(keysOf(site.body.items)).toEqual(expect.arrayContaining(['worker', 'acting-leader', 'leader']));
+    expect(keysOf(site.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
   });
 
-  it('el líder solo puede ofrecer trabajador y encargado en su sede (nunca líder ni administrador)', async () => {
+  it('el líder solo puede ofrecer trabajador en su sede (nunca líder ni administrador)', async () => {
     const r = await as(t, x.leaderA1).get(`/sites/${x.siteA1.id}/assignable-roles`).expect(200);
-    expect(keysOf(r.body.items)).toEqual(['worker', 'acting-leader']);
+    expect(keysOf(r.body.items)).toEqual(['worker']);
   });
 
   it('lo que se ofrece coincide con lo que el servidor permite al invitar', async () => {

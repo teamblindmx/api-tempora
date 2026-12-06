@@ -25,14 +25,12 @@ class AssignableRolesDto extends createZodDto(AssignableRolesSchema) {}
 
 /** De menos a más autoridad: es el orden en que se ofrecen los roles. */
 const ORDER: readonly GrantLevel[] = ['site', 'business', 'company', 'global'];
+/**
+ * Roles que se otorgan por invitación o asignación. Quedan fuera `acting-leader` (se designa en
+ * /sites/:siteId/acting-leaders, ADR 0019) y `owner` (solo la plataforma, ADR 0022).
+ */
 const KEYS = (
-  [
-    'worker',
-    'acting-leader',
-    'leader',
-    'business-admin',
-    'company-admin',
-  ] as const satisfies readonly RoleKey[]
+  ['worker', 'leader', 'hr', 'business-admin', 'company-admin'] as const satisfies readonly RoleKey[]
 ).toSorted((a, b) => ORDER.indexOf(GRANT_POLICY[a]) - ORDER.indexOf(GRANT_POLICY[b]));
 
 /**
