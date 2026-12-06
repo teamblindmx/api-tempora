@@ -113,6 +113,12 @@ export const EMPLOYEE_ERRORS = {
   alreadyHasRole: 'TEMPORA_EMPLOYEE_ALREADY_HAS_ROLE',
   /** Quien lo cambia no puede quitar el rol actual u otorgar el nuevo (política de roles, ADR 0010). */
   changeRoleForbidden: 'TEMPORA_GRANT_FORBIDDEN',
+  /** La persona no tiene un correo real al que mandar la confirmación (entra solo con celular). */
+  noEmail: 'TEMPORA_EMPLOYEE_NO_EMAIL',
+  /** Su correo ya está confirmado: no hay nada que reenviar. */
+  emailAlreadyVerified: 'TEMPORA_EMPLOYEE_EMAIL_ALREADY_VERIFIED',
+  /** Ya se le reenvió hace poco: se espera antes de mandar otro. */
+  verificationTooSoon: 'TEMPORA_EMPLOYEE_VERIFICATION_TOO_SOON',
 } as const;
 
 /** Baja de una persona del lugar: se le quitan sus roles ahí; sus datos y su asistencia se conservan. */
@@ -143,3 +149,7 @@ export const ChangeRoleInputSchema = z.object({
 });
 export type ChangeRoleInput = z.infer<typeof ChangeRoleInputSchema>;
 export class ChangeRoleInputDto extends createZodDto(ChangeRoleInputSchema) {}
+
+/** Reenvío del correo de confirmación: dice a dónde se mandó (el correo de la persona). */
+export const ResendVerificationResultSchema = z.object({ userId: z.string(), email: z.string() });
+export class ResendVerificationResultDto extends createZodDto(ResendVerificationResultSchema) {}

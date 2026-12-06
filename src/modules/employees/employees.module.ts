@@ -12,6 +12,7 @@ import {
   EmployeeProfileInputDto,
   OffboardInputDto,
   OffboardResultDto,
+  ResendVerificationResultDto,
 } from './employees.schemas.js';
 import { EmployeesService } from './employees.service.js';
 import { StaffDirectory } from './staff.directory.js';
@@ -84,6 +85,15 @@ class EmployeesController {
     return this.employees.changeRole('company', userId, body);
   }
 
+  /** Vuelve a mandar el correo de confirmación de la persona (si tiene un correo sin confirmar). */
+  @Post('companies/:companyId/employees/:userId/resend-verification')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { company: 'companyId' })
+  @ZodResponse({ type: ResendVerificationResultDto })
+  resendVerificationForCompany(@Param('companyId') _companyId: string, @Param('userId') userId: string) {
+    return this.employees.resendVerification('company', userId);
+  }
+
   // Negocio ----------------------------------------------------------------------------------------
 
   @Get('businesses/:businessId/employees')
@@ -134,6 +144,14 @@ class EmployeesController {
     @Body() body: ChangeRoleInputDto,
   ) {
     return this.employees.changeRole('business', userId, body);
+  }
+
+  @Post('businesses/:businessId/employees/:userId/resend-verification')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { business: 'businessId' })
+  @ZodResponse({ type: ResendVerificationResultDto })
+  resendVerificationForBusiness(@Param('businessId') _businessId: string, @Param('userId') userId: string) {
+    return this.employees.resendVerification('business', userId);
   }
 
   // Sede (solo lectura: el líder ve a su equipo) ----------------------------------------------------

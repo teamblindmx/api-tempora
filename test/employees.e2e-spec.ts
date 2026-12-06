@@ -4,7 +4,9 @@ import {
   createTenants,
   createUser,
   signInByPhone,
+  ownerRollback,
   startApp,
+  waitFor,
   type Tenants,
   type TestApp,
   type TestUser,
@@ -410,5 +412,68 @@ describe('Datos de recursos humanos', () => {
         (e.after as { position?: string }).position === 'Supervisor',
     );
     expect(update?.before).toMatchObject({ department: 'Producción', position: 'Operador' });
+  });
+
+  describe('reenviar la confirmación del correo', () => {
+    const path = (userId: string) =>
+      `/api/v1/companies/${x.companyA.id}/employees/${userId}/resend-verification`;
+    const setVerified = (id: string, value: boolean) =>
+      t.auth.pool.query('UPDATE "user" SET "emailVerified" = $2 WHERE id = $1', [id, value]);
+    const resends = async () => {
+      const rows = await ownerRollback(async (c) => {
+        await c.query("SELECT set_config('app.company_id', $1, true)", [x.companyA.id]);
+        return (
+          await c.query<{ n: string }>(
+            "SELECT count(*) AS n FROM app.audit_log WHERE action = 'employee.verification.resend' AND target_id = $1",
+            [x.workerA1.userId],
+          )
+        ).rows;
+      });
+      return Number(rows[0]?.n);
+    };
+
+    it('manda otro enlace al correo, lo deja en la auditoría y pide esperar para repetirlo', async () => {
+      const id = x.workerA1.userId;
+      await setVerified(id, false);
+      try {
+        t.outbox.delete(x.workerA1.email);
+        const ok = await as(t, x.adminA).post(path(id)).expect(200);
+        expect(ok.body).toEqual({ userId: id, email: x.workerA1.email });
+        const link = new URL(await waitFor(t.outbox, x.workerA1.email));
+        expect(link.pathname.endsWith('/verify-email')).toBe(true);
+        expect(link.searchParams.get('callbackURL')?.endsWith('/correo-verificado')).toBe(true);
+
+        const again = await as(t, x.adminA).post(path(id)).expect(429);
+        expect(again.body.code).toBe('TEMPORA_EMPLOYEE_VERIFICATION_TOO_SOON');
+        // El intento rechazado no se registra: solo el que se mandó.
+        expect(await resends()).toBe(1);
+      } finally {
+        await setVerified(id, true);
+      }
+    });
+
+    it('no reenvía a quien ya confirmó ni a quien entra solo con celular', async () => {
+      await setVerified(x.workerA1.userId, true);
+      const done = await as(t, x.adminA).post(path(x.workerA1.userId)).expect(409);
+      expect(done.body.code).toBe('TEMPORA_EMPLOYEE_EMAIL_ALREADY_VERIFIED');
+
+      const phone = await signInByPhone(t, '+5215512345679');
+      await t.auth.axeda.assignments.assign(x.owner.actor, {
+        userId: phone.userId,
+        roleId: x.roleId('worker'),
+        scope: { type: 'site', id: x.siteA1.id },
+      });
+      const none = await as(t, x.adminA).post(path(phone.userId)).expect(422);
+      expect(none.body.code).toBe('TEMPORA_EMPLOYEE_NO_EMAIL');
+    });
+
+    it('es de quien administra a las personas y solo de su lugar', async () => {
+      await as(t, x.workerA1).post(path(x.workerA1.userId)).expect(403);
+      await as(t, x.adminB).post(path(x.workerA1.userId)).expect(403);
+      // Una persona de otra compañía no existe para quien consulta desde la suya.
+      await as(t, x.adminA)
+        .post(`/api/v1/companies/${x.companyA.id}/employees/${x.adminB.userId}/resend-verification`)
+        .expect(404);
+    });
   });
 });

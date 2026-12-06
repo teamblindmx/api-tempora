@@ -4,6 +4,7 @@ import { ClsService } from 'nestjs-cls';
 import { AUTH, type AuthService } from '../../auth/auth.js';
 import { canGrant, grantorLevel } from '../../auth/grant-policy.js';
 import { Clock } from '../../common/clock.js';
+import { APP_CONFIG, type AppConfig, appUrl } from '../../config/config.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -77,6 +78,9 @@ const PLACES_BY_ROLE: Record<string, readonly StaffScopeType[]> = {
 const provided = (input: EmployeeProfileInput) =>
   Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as EmployeeProfileInput;
 
+/** Cuánto se espera para volver a mandar la confirmación a la misma persona. */
+export const VERIFICATION_RESEND_COOLDOWN_MS = 60_000;
+
 /**
  * Personas de una compañía, negocio o sede: quién es (Axeda), qué rol tiene ahí (Axeda) y sus datos de
  * recursos humanos (Tempora). Alta y baja de personas y roles se hacen con las invitaciones y
@@ -92,6 +96,7 @@ export class EmployeesService {
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
     @Inject(AUTH) private readonly auth: AuthService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /** El lugar de la petición, leído del contexto que llenó PermissionGuard (nunca del cliente). */
@@ -329,6 +334,63 @@ export class EmployeesService {
       }),
     );
     return this.get(type, userId);
+  }
+
+  /**
+   * Vuelve a mandar el correo de confirmación a una persona del lugar. Better Auth arma el enlace (vence y se
+   * usa una sola vez) y lo manda al correo del registro; al confirmarlo la persona llega a una pantalla del
+   * frontend. Solo aplica a quien tiene un correo real sin confirmar: el celular se confirma con un código al
+   * entrar y no tiene enlace que reenviar. Se espera un minuto entre reenvíos a la misma persona (quedan en la
+   * auditoría, de donde se lee el último) para que no sirva para llenar un buzón.
+   */
+  async resendVerification(type: StaffScopeType, userId: string) {
+    const scope = this.scope(type);
+    const at = this.clock.now();
+    const assignments = await this.directory.assignments(scope, at, [userId]);
+    const user = (await this.directory.users([userId])).get(userId);
+    if (!user || assignments.length === 0) {
+      fail(HttpStatus.NOT_FOUND, EMPLOYEE_ERRORS.notFound, 'No encontramos a esa persona en este lugar');
+    }
+    if (user.email.endsWith('@phone.invalid')) {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        EMPLOYEE_ERRORS.noEmail,
+        'Esta persona entra con su celular y no tiene un correo que confirmar',
+      );
+    }
+    if (user.emailVerified) {
+      fail(HttpStatus.CONFLICT, EMPLOYEE_ERRORS.emailAlreadyVerified, 'Su correo ya está confirmado');
+    }
+
+    const since = new Date(at.getTime() - VERIFICATION_RESEND_COOLDOWN_MS);
+    await this.db.run(async (tx, companyId) => {
+      const recent = await tx.auditLog.findFirst({
+        where: {
+          companyId,
+          action: 'employee.verification.resend',
+          targetId: userId,
+          occurredAt: { gt: since },
+        },
+      });
+      if (recent) {
+        fail(
+          HttpStatus.TOO_MANY_REQUESTS,
+          EMPLOYEE_ERRORS.verificationTooSoon,
+          'Ya se le reenvió hace un momento. Espera un minuto para volver a intentarlo',
+        );
+      }
+      await this.audit.record(tx, companyId, {
+        action: 'employee.verification.resend',
+        targetType: 'employee',
+        targetId: userId,
+        after: { channel: 'email' },
+      });
+      // Se manda dentro de la transacción: si el correo falla, no queda registrado y se puede reintentar enseguida.
+      await this.auth.auth.api.sendVerificationEmail({
+        body: { email: user.email, callbackURL: `${appUrl(this.config)}/correo-verificado` },
+      });
+    });
+    return { userId, email: user.email };
   }
 
   /** Captura o corrige los datos de recursos humanos de una persona del lugar, con auditoría. */
