@@ -1,5 +1,8 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { isAxedaError } from '@teamblind/axeda-core';
 import { ClsService } from 'nestjs-cls';
+import { AUTH, type AuthService } from '../../auth/auth.js';
+import { canGrant, grantorLevel } from '../../auth/grant-policy.js';
 import { Clock } from '../../common/clock.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
@@ -49,6 +52,13 @@ const snapshot = (p: ProfileRow) => ({
   siteId: p.siteId,
 });
 
+const auditSummary = (a: StaffAssignment) => ({
+  id: a.assignmentId,
+  roleKey: a.roleKey,
+  scopeType: a.scopeType,
+  scopeId: a.scopeId,
+});
+
 /** Los campos que sí se mandaron (undefined = no tocar; null = borrar). */
 const provided = (input: EmployeeProfileInput) =>
   Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as EmployeeProfileInput;
@@ -67,6 +77,7 @@ export class EmployeesService {
     private readonly audit: AuditService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    @Inject(AUTH) private readonly auth: AuthService,
   ) {}
 
   /** El lugar de la petición, leído del contexto que llenó PermissionGuard (nunca del cliente). */
@@ -134,6 +145,74 @@ export class EmployeesService {
     }
     const profiles = await this.profiles([userId]);
     return this.assemble([user], assignments, profiles)[0]!;
+  }
+
+  /**
+   * Da de baja a una persona del lugar: le quita todos sus roles ahí (y en las sedes de ese lugar). Aplica
+   * la política de roles (ADR 0010) rol por rol, igual que `assignment/revoke`: lo que no puede quitar quien
+   * da de baja se reporta en `skipped`. Sus datos de recursos humanos y su asistencia se conservan.
+   */
+  async offboard(type: Exclude<StaffScopeType, 'site'>, userId: string, reason: string | undefined) {
+    const scope = this.scope(type);
+    const actor = this.cls.get('actor');
+    if (!actor) throw new Error('La baja necesita una sesión');
+    if (actor.userId === userId) {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        EMPLOYEE_ERRORS.selfOffboard,
+        'No puedes darte de baja a ti mismo',
+      );
+    }
+    const assignments = await this.directory.assignments(scope, this.clock.now(), [userId]);
+    if (assignments.length === 0) {
+      fail(HttpStatus.NOT_FOUND, EMPLOYEE_ERRORS.notFound, 'No encontramos a esa persona en este lugar');
+    }
+
+    const { axeda } = this.auth;
+    const scopes = await axeda.scopesFor({ userId: actor.userId }, 'axeda:assignment:manage');
+    const revoked: StaffAssignment[] = [];
+    const skipped: { assignment: StaffAssignment; reason: 'not-allowed' | 'already-revoked' }[] = [];
+    for (const a of assignments) {
+      const target = await axeda.resolveTarget({ type: a.scopeType, id: a.scopeId });
+      if (!target || !canGrant(grantorLevel(scopes, target), [a.roleKey])) {
+        skipped.push({ assignment: a, reason: 'not-allowed' });
+        continue;
+      }
+      try {
+        await axeda.assignments.revoke(actor, a.assignmentId);
+        revoked.push(a);
+      } catch (e) {
+        if (isAxedaError(e, 'AXEDA_ASSIGNMENT_NOT_FOUND'))
+          skipped.push({ assignment: a, reason: 'already-revoked' });
+        else if (isAxedaError(e, 'AXEDA_FORBIDDEN')) skipped.push({ assignment: a, reason: 'not-allowed' });
+        else throw e;
+      }
+    }
+    if (revoked.length === 0 && skipped.some((s) => s.reason === 'not-allowed')) {
+      fail(
+        HttpStatus.FORBIDDEN,
+        EMPLOYEE_ERRORS.offboardForbidden,
+        'No puedes quitar los roles de esta persona',
+      );
+    }
+
+    await this.db.run((tx, companyId) =>
+      this.audit.record(tx, companyId, {
+        action: 'employee.offboard',
+        targetType: 'employee',
+        targetId: userId,
+        after: {
+          revoked: revoked.map(auditSummary),
+          skipped: skipped.map((s) => auditSummary(s.assignment)),
+        },
+        ...(reason ? { reason } : {}),
+      }),
+    );
+    return {
+      userId,
+      revoked: revoked.map(toAssignment),
+      skipped: skipped.map((s) => ({ ...toAssignment(s.assignment), reason: s.reason })),
+    };
   }
 
   /** Captura o corrige los datos de recursos humanos de una persona del lugar, con auditoría. */

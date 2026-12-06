@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Module, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 import { PERMISSIONS } from '../../auth/permissions.js';
@@ -9,6 +9,8 @@ import {
   EmployeeListDto,
   EmployeeListQueryDto,
   EmployeeProfileInputDto,
+  OffboardInputDto,
+  OffboardResultDto,
 } from './employees.schemas.js';
 import { EmployeesService } from './employees.service.js';
 import { StaffDirectory } from './staff.directory.js';
@@ -18,9 +20,9 @@ import { StaffDirectory } from './staff.directory.js';
  * compañía), el negocio (administrador de negocio) o la sede (líder: solo la suya). La lista une a
  * Axeda (quién es y qué rol tiene) con Tempora (departamento, puesto, foto y sede base).
  *
- * Alta y baja: se invita con `POST /api/auth/axeda/invitation/create` y se quita el acceso con
- * `POST /api/auth/axeda/assignment/revoke` (ambas pasan por la política de roles, ADR 0010). Aquí solo se
- * capturan los datos de recursos humanos; la asistencia ya registrada nunca se borra.
+ * Alta: se invita con `POST /api/auth/axeda/invitation/create` (pasa por la política de roles, ADR 0010).
+ * Baja: `POST .../employees/:userId/offboard` quita de una vez los roles de la persona en el lugar, con la
+ * misma política. Además se capturan los datos de recursos humanos; la asistencia ya registrada nunca se borra.
  */
 @ApiTags('empleados')
 @Controller()
@@ -55,6 +57,19 @@ class EmployeesController {
     return this.employees.updateProfile('company', userId, body);
   }
 
+  /** Da de baja a la persona de la compañía: le quita sus roles (los que puedas quitar). */
+  @Post('companies/:companyId/employees/:userId/offboard')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { company: 'companyId' })
+  @ZodResponse({ type: OffboardResultDto })
+  offboardForCompany(
+    @Param('companyId') _companyId: string,
+    @Param('userId') userId: string,
+    @Body() body: OffboardInputDto,
+  ) {
+    return this.employees.offboard('company', userId, body.reason);
+  }
+
   // Negocio ----------------------------------------------------------------------------------------
 
   @Get('businesses/:businessId/employees')
@@ -80,6 +95,18 @@ class EmployeesController {
     @Body() body: EmployeeProfileInputDto,
   ) {
     return this.employees.updateProfile('business', userId, body);
+  }
+
+  @Post('businesses/:businessId/employees/:userId/offboard')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.employeeManage, { business: 'businessId' })
+  @ZodResponse({ type: OffboardResultDto })
+  offboardForBusiness(
+    @Param('businessId') _businessId: string,
+    @Param('userId') userId: string,
+    @Body() body: OffboardInputDto,
+  ) {
+    return this.employees.offboard('business', userId, body.reason);
   }
 
   // Sede (solo lectura: el líder ve a su equipo) ----------------------------------------------------

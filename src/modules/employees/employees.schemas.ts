@@ -88,4 +88,24 @@ export const EMPLOYEE_ERRORS = {
   siteNotInScope: 'TEMPORA_EMPLOYEE_SITE_NOT_IN_SCOPE',
   /** La sede existe en Axeda pero aún no tiene ubicación configurada en Tempora. */
   siteNotConfigured: 'TEMPORA_EMPLOYEE_SITE_NOT_CONFIGURED',
+  /** Nadie se da de baja a sí mismo: otra persona con autoridad lo hace. */
+  selfOffboard: 'TEMPORA_EMPLOYEE_SELF_OFFBOARD',
+  /** Ninguna de sus asignaciones puede quitarlas quien consulta (política de roles, ADR 0010). */
+  offboardForbidden: 'TEMPORA_GRANT_FORBIDDEN',
 } as const;
+
+/** Baja de una persona del lugar: se le quitan sus roles ahí; sus datos y su asistencia se conservan. */
+export const OffboardInputSchema = z.object({
+  /** Por qué se da de baja (queda en la bitácora). */
+  reason: text(500).optional(),
+});
+export class OffboardInputDto extends createZodDto(OffboardInputSchema) {}
+
+export const OffboardResultSchema = z.object({
+  userId: z.string(),
+  /** Asignaciones que se quitaron. */
+  revoked: z.array(EmployeeAssignmentSchema),
+  /** Las que quien da de baja no puede quitar (por ejemplo, el rol de un administrador de más nivel). */
+  skipped: z.array(EmployeeAssignmentSchema.extend({ reason: z.enum(['not-allowed', 'already-revoked']) })),
+});
+export class OffboardResultDto extends createZodDto(OffboardResultSchema) {}
