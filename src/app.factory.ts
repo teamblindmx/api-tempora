@@ -7,6 +7,7 @@ import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { AppModule } from './app.module.js';
 import { createAuth, type Messaging } from './auth/auth.js';
 import { clientIpMiddleware } from './common/client-ip.js';
+import { corsMiddleware, trustedOrigins } from './common/cors.js';
 import type { AppConfig } from './config/config.js';
 
 export const AUTH_BASE_PATH = '/api/auth';
@@ -27,6 +28,8 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   express.disable('x-powered-by');
   // La IP del cliente sale del socket o, si hay proxies de confianza, de X-Forwarded-For (ADR 0016).
   express.set('trust proxy', config.TRUST_PROXY);
+  // CORS con credenciales solo para los orígenes de confianza; va primero para contestar el preflight.
+  express.use(corsMiddleware(trustedOrigins([...config.TRUSTED_ORIGINS, config.BETTER_AUTH_URL])));
   express.use(clientIpMiddleware);
   express.all(`${AUTH_BASE_PATH}/{*any}`, toNodeHandler(auth.auth));
   app.useBodyParser('json', { limit: '100kb' });
