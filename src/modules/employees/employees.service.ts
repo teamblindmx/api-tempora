@@ -132,6 +132,9 @@ export class EmployeesService {
     const { users, total } = await this.directory.page(scope, at, {
       q: query.q || undefined,
       siteId: query.siteId,
+      role: query.role,
+      status: query.status,
+      sort: query.sort,
       limit: query.limit,
       offset: query.offset,
     });

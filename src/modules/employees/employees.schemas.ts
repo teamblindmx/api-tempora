@@ -56,6 +56,12 @@ export const EmployeeListQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   /** Solo quienes tienen una asignación en esa sede (en una ruta de sede se ignora). */
   siteId: z.string().min(1).max(128).optional(),
+  /** Solo quienes tienen ese rol (su clave: worker, leader…) en el lugar; con `siteId`, ese rol en esa sede. */
+  role: z.string().min(1).max(64).optional(),
+  /** Solo quienes pueden entrar (`active`) o tienen la cuenta bloqueada (`banned`). */
+  status: z.enum(['active', 'banned']).optional(),
+  /** `name`: A–Z (por defecto), `-name`: Z–A, `recent`: los últimos en registrarse primero. */
+  sort: z.enum(['name', '-name', 'recent']).default('name'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });

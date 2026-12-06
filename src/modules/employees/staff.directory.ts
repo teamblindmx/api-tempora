@@ -26,9 +26,15 @@ export interface StaffAssignment {
   expiresAt: Date | null;
 }
 
+export type StaffSort = 'name' | '-name' | 'recent';
+
 export interface StaffQuery {
   q?: string | undefined;
   siteId?: string | undefined;
+  /** Clave del rol (worker, leader…). */
+  role?: string | undefined;
+  status?: 'active' | 'banned' | undefined;
+  sort?: StaffSort | undefined;
   limit: number;
   offset: number;
 }
@@ -65,6 +71,13 @@ const scopedAssignments = (type: StaffScope['type']) => `WITH scoped AS (
      AND (${SCOPE_PREDICATE[type]})
 )`;
 
+/** El orden de la lista: una lista blanca, nunca texto del cliente dentro del SQL. */
+const ORDER_BY: Record<StaffSort, string> = {
+  name: 'lower(u.name), u.id',
+  '-name': 'lower(u.name) DESC, u.id DESC',
+  recent: 'u."createdAt" DESC, u.id',
+};
+
 /** Escapa los comodines de LIKE para que la búsqueda sea literal. */
 const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -77,15 +90,26 @@ const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 export class StaffDirectory {
   constructor(@Inject(AUTH) private readonly auth: AuthService) {}
 
-  /** Una página de personas del lugar, ordenadas por nombre, y cuántas hay en total. */
+  /** Una página de personas del lugar (por nombre, salvo que se pida otro orden) y cuántas hay en total. */
   async page(scope: StaffScope, at: Date, query: StaffQuery): Promise<{ users: StaffUser[]; total: number }> {
     const params: unknown[] = [scope.id, at];
     const conds = ['u.id IN (SELECT "userId" FROM scoped)'];
+    // Rol y sede se piden sobre la misma asignación: "trabajador en Monterrey", no un trabajador de otra
+    // sede que además es líder en Monterrey.
+    const onAssignment: string[] = [];
     if (query.siteId && scope.type !== 'site') {
       params.push(query.siteId);
-      conds.push(`EXISTS (SELECT 1 FROM scoped x WHERE x."userId" = u.id
-        AND x."scopeType" = 'site' AND x."scopeId" = $${params.length})`);
+      onAssignment.push(`x."scopeType" = 'site' AND x."scopeId" = $${params.length}`);
     }
+    if (query.role) {
+      params.push(query.role);
+      onAssignment.push(`x."roleKey" = $${params.length}`);
+    }
+    if (onAssignment.length > 0) {
+      conds.push(`EXISTS (SELECT 1 FROM scoped x WHERE x."userId" = u.id AND ${onAssignment.join(' AND ')})`);
+    }
+    if (query.status)
+      conds.push(`COALESCE(u.banned, false) = ${query.status === 'banned' ? 'true' : 'false'}`);
     if (query.q) {
       params.push(likePattern(query.q));
       const p = `$${params.length}`;
@@ -100,7 +124,7 @@ export class StaffDirectory {
         `${cte}
          SELECT u.id, u.name, u.email, u."phoneNumber", COALESCE(u.banned, false) AS banned
            FROM "user" u WHERE ${where}
-          ORDER BY lower(u.name), u.id
+          ORDER BY ${ORDER_BY[query.sort ?? 'name']}
           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         [...params, query.limit, query.offset],
       ),
