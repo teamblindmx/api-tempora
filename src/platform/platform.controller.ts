@@ -30,12 +30,12 @@ import {
   type Salud,
   tenantIdSchema,
   transferenciaDePropiedadSchema,
-} from '@teamblind/gestor-global-contrato';
+} from '@teamblindmx/gestor-global-contrato';
 import {
   ErrorHttpDelContrato,
   FiltroDeErroresDelContrato,
   FirmaDelContratoGuard,
-} from '@teamblind/gestor-global-contrato/nest';
+} from '@teamblindmx/gestor-global-contrato/nest';
 import { z } from 'zod';
 import { Public } from '../auth/require-permission.decorator.js';
 import type { BasePrisma } from '../database/prisma-client.js';

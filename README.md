@@ -7,6 +7,11 @@ el 1 de enero de 2027). NestJS 12 sobre Express 5, PostgreSQL 16, Prisma 7, Bett
 
 Requisitos: Node 22.12 o más y Docker (o un PostgreSQL 16/18 propio).
 
+El contrato de GestorGlobal (`@teamblindmx/gestor-global-contrato`) es privado y viene de GitHub
+Packages: necesitas acceso a la organización **teamblindmx** y un token clásico de GitHub con
+`read:packages` en la variable `NODE_AUTH_TOKEN` (en PowerShell, `setx NODE_AUTH_TOKEN "ghp_..."` y abre
+otra terminal). El `.npmrc` ya lo lee de ahí. Sin él, `npm install` da `E401`.
+
 ```bash
 docker compose up -d          # PostgreSQL con los roles y la base "tempora"
 cp .env.example .env          # y pon un BETTER_AUTH_SECRET: openssl rand -base64 48

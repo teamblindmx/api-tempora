@@ -3,7 +3,7 @@ import {
   FirmaDelContratoGuard,
   OPCIONES_DE_FIRMA,
   type OpcionesDeFirma,
-} from '@teamblind/gestor-global-contrato/nest';
+} from '@teamblindmx/gestor-global-contrato/nest';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { incomingKeys, PLATFORM_CLIENT, platformClientFromConfig } from './platform-client.js';
 import { PlatformController } from './platform.controller.js';

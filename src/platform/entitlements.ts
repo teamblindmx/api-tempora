@@ -1,4 +1,4 @@
-import type { Derechos } from '@teamblind/gestor-global-contrato';
+import type { Derechos } from '@teamblindmx/gestor-global-contrato';
 import { type Permission, PERMISSIONS } from '../auth/permissions.js';
 
 /**

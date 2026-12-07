@@ -8,8 +8,8 @@
 Tempora iba a tener su propio panel de dueño, pero haría lo mismo que GestorGlobal, la plataforma de
 TeamBlind que ya administra Gestia: clientes, planes, cobro con Stripe, suspender y reactivar, soporte
 y métricas. GestorGlobal habla con cada producto por un contrato firmado (v1, paquete
-`@teamblind/gestor-global-contrato` 0.1.0-alpha.2) y no necesita código por producto: lee su
-manifiesto. Hasta ahora Tempora no tenía suscripciones: toda compañía tenía acceso completo.
+`@teamblindmx/gestor-global-contrato` de GitHub Packages, 0.1.0-alpha.7 desde el 2026-12-07; antes,
+`@teamblind/...` 0.1.0-alpha.2 de npm) y no necesita código por producto: lee su manifiesto. Hasta ahora Tempora no tenía suscripciones: toda compañía tenía acceso completo.
 
 ## Decisión
 

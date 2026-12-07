@@ -76,6 +76,11 @@ móviles. La sexta da 429, y desde la computadora (otra IP) todavía se puede en
 
 La plataforma construye la imagen con el `Dockerfile` de la raíz (o la toma de un registro).
 
+- **Token para construir:** el contrato de GestorGlobal viene de GitHub Packages. La construcción
+  necesita `NODE_AUTH_TOKEN` (token clásico con `read:packages`) como secreto de construcción con ese
+  mismo id (`docker build --secret id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN ...`; en Railway basta una
+  variable del servicio con ese nombre). No queda en la imagen.
+
 - **Comando de arranque:** el de la imagen (`node dist/src/main.js`).
 - **Comando previo al despliegue** (release / pre-deploy): `npm run db:migrate:prod`. Aplica las
   migraciones de Prisma y luego las de Better Auth y Axeda. Si falla, no se despliega la versión nueva.

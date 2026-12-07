@@ -10,7 +10,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { ClienteDePlataforma } from '@teamblind/gestor-global-contrato';
+import type { ClienteDePlataforma } from '@teamblindmx/gestor-global-contrato';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { AUTH, type AuthService } from '../auth/auth.js';

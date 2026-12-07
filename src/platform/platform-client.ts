@@ -1,4 +1,4 @@
-import { ClienteDePlataforma, type Llave } from '@teamblind/gestor-global-contrato';
+import { ClienteDePlataforma, type Llave } from '@teamblindmx/gestor-global-contrato';
 import type { AppConfig } from '../config/config.js';
 
 export const PLATFORM_CLIENT = Symbol('PLATFORM_CLIENT');

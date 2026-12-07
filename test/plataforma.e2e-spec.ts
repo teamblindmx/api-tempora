@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import type { Derechos, Llave } from '@teamblind/gestor-global-contrato';
+import type { Derechos, Llave } from '@teamblindmx/gestor-global-contrato';
 import {
   cabecerasFirmadas,
   derechosDePrueba,
   eventoDeDerechos,
   nuevoTenantId,
   SimuladorDePlataforma,
-} from '@teamblind/gestor-global-contrato/testing';
+} from '@teamblindmx/gestor-global-contrato/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
