@@ -131,6 +131,11 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         await platformRules(pool, config, ctx.path, ctx.body);
+        if (ctx.path === '/axeda/site/create' || ctx.path === '/axeda/site/restore') {
+          const session = await getSessionFromCtx(ctx);
+          if (session) await siteBusinessRule(pool, instance(), session.user.id, ctx.path, ctx.body);
+          return;
+        }
         if (ctx.path === '/axeda/business/delete') {
           const session = await getSessionFromCtx(ctx);
           if (session) await businessDeleteRule(pool, instance(), session.user.id, ctx.body);
@@ -276,6 +281,86 @@ async function businessDeleteRule(pool: pg.Pool, ax: Axeda, userId: string, body
     message: 'El negocio todavía tiene sedes. Elimínalas antes de eliminar el negocio.',
     details: { sites: business.sites },
   });
+}
+
+/** La compañía y el negocio de la sede que se crea o se restaura; undefined si el cuerpo no sirve (Axeda responde). */
+async function siteInRequest(
+  pool: pg.Pool,
+  path: string,
+  body: unknown,
+): Promise<{ companyId: string; businessId: string | null } | undefined> {
+  if (path === '/axeda/site/create') {
+    const companyId = field(body, 'companyId');
+    const businessId = field(body, 'businessId') ?? null;
+    if (typeof companyId !== 'string' || (businessId !== null && typeof businessId !== 'string')) {
+      return undefined;
+    }
+    return { companyId, businessId };
+  }
+  const id = field(body, 'id');
+  if (typeof id !== 'string') return undefined;
+  const { rows } = await pool.query<{ companyId: string; businessId: string | null }>(
+    `SELECT "companyId", "businessId" FROM "axedaSite" WHERE id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/**
+ * Una sede siempre pertenece a un negocio activo de su compañía, igual que pide el frontend: sin negocio
+ * queda fuera de la vista y del alcance de quien administra los negocios, y Axeda no lo exige. Vale al
+ * crearla y al restaurarla (un negocio borrado no recupera sedes). Como en businessDeleteRule, el motivo
+ * solo se le dice a quien puede administrar sedes ahí; a cualquier otro le responde Axeda (403 o 404).
+ */
+async function siteBusinessRule(pool: pg.Pool, ax: Axeda, userId: string, path: string, body: unknown) {
+  const site = await siteInRequest(pool, path, body);
+  if (!site) return;
+  const { companyId, businessId } = site;
+  const scopes = await ax.scopesFor({ userId }, 'axeda:site:manage');
+  const canManage = scopes.some(
+    (s) =>
+      s.type === 'global' ||
+      (s.type === 'company' && s.id === companyId) ||
+      (s.type === 'business' && s.id === businessId),
+  );
+  if (!canManage) return;
+  const restoring = path === '/axeda/site/restore';
+
+  const { rows } = businessId
+    ? await pool.query<{ status: string; deleted: boolean }>(
+        `SELECT status, "deletedAt" IS NOT NULL AS deleted FROM "axedaBusiness" WHERE id = $1 AND "companyId" = $2`,
+        [businessId, companyId],
+      )
+    : { rows: [] };
+  const business = rows[0];
+  if (!business || business.deleted) {
+    if (restoring) {
+      throw new APIError('CONFLICT', {
+        code: 'TEMPORA_SITE_BUSINESS_GONE',
+        message: 'El negocio de esta sede ya no existe, así que no se puede restaurar.',
+      });
+    }
+    if (businessId === null) {
+      throw new APIError('BAD_REQUEST', {
+        code: 'TEMPORA_SITE_NEEDS_BUSINESS',
+        message: 'Una sede debe pertenecer a un negocio. Elige uno.',
+      });
+    }
+    // Uno de otra compañía o que no existe: Axeda responde 404. Uno borrado, igual.
+    if (!business) return;
+    throw new APIError('NOT_FOUND', {
+      code: 'TEMPORA_BUSINESS_NOT_FOUND',
+      message: 'El negocio no existe.',
+    });
+  }
+  if (business.status !== 'active') {
+    throw new APIError('CONFLICT', {
+      code: 'TEMPORA_BUSINESS_INACTIVE',
+      message: restoring
+        ? 'El negocio de esta sede está inactivo. Actívalo para restaurarla.'
+        : 'El negocio está inactivo. Actívalo para agregarle sedes.',
+    });
+  }
 }
 
 /**

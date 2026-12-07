@@ -163,14 +163,22 @@ describe('Alta de instancia', () => {
 
 describe('Límites del plan en las rutas de Axeda', () => {
   let siteId: string;
+  let businessId: string;
+
+  beforeAll(async () => {
+    businessId = (
+      await t.auth.axeda.businesses.create(owner.actor, companyId, { slug: 'obras', name: 'Obras' })
+    ).id;
+  });
 
   it('sedes_activas: la primera sede sí, la segunda no', async () => {
     const ok = await as(t, owner)
-      .post('/api/auth/axeda/site/create', { companyId, slug: 'obra-1', name: 'Obra 1' })
+      .post('/api/auth/axeda/site/create', { companyId, businessId, slug: 'obra-1', name: 'Obra 1' })
       .expect(200);
     siteId = ok.body.id;
     const r = await as(t, owner).post('/api/auth/axeda/site/create', {
       companyId,
+      businessId,
       slug: 'obra-2',
       name: 'Obra 2',
     });
@@ -216,6 +224,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
     expect(off.body.status).toBe('inactive');
     const full = await as(t, owner).post('/api/auth/axeda/site/create', {
       companyId,
+      businessId,
       slug: 'obra-2',
       name: 'Obra 2',
     });
@@ -233,7 +242,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
       .post('/api/auth/axeda/site/delete', { id: siteId, version: await siteVersion(siteId) })
       .expect(200);
     const other = await as(t, owner)
-      .post('/api/auth/axeda/site/create', { companyId, slug: 'obra-2', name: 'Obra 2' })
+      .post('/api/auth/axeda/site/create', { companyId, businessId, slug: 'obra-2', name: 'Obra 2' })
       .expect(200);
     const r = await as(t, owner).post('/api/auth/axeda/site/restore', {
       id: siteId,

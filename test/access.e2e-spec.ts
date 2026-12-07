@@ -201,8 +201,13 @@ describe('CORS para el frontend en otro subdominio', () => {
 
 describe('Los administradores crean y configuran sedes', () => {
   it('el administrador de compañía crea una sede en Axeda y le pone ubicación y horario', async () => {
+    const business = await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, {
+      slug: `centro-${Date.now()}`,
+      name: 'Negocio Centro',
+    });
     const created = await as(t, x.adminA).post('/api/auth/axeda/site/create', {
       companyId: x.companyA.id,
+      businessId: business.id,
       slug: `nueva-${Date.now()}`,
       name: 'Sede Nueva',
     });
@@ -267,6 +272,63 @@ describe('Los administradores crean y configuran sedes', () => {
       name: 'Directa',
     });
     expect([403, 404]).toContain(direct.status);
+  });
+
+  it('una sede siempre pertenece a un negocio activo de su compañía', async () => {
+    const create = (who: typeof x.adminA, businessId?: string) =>
+      as(t, who).post('/api/auth/axeda/site/create', {
+        companyId: x.companyA.id,
+        ...(businessId ? { businessId } : {}),
+        slug: `regla-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: 'Sede de la regla',
+      });
+
+    // Sin negocio, ni siquiera el administrador de la compañía.
+    const alone = await create(x.adminA);
+    expect(alone.status).toBe(400);
+    expect(alone.body).toMatchObject({ code: 'TEMPORA_SITE_NEEDS_BUSINESS' });
+
+    const business = await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, {
+      slug: `pausado-${Date.now()}`,
+      name: 'Negocio pausado',
+    });
+    const site = await create(x.adminA, business.id);
+    expect(site.status).toBe(200);
+
+    // En un negocio inactivo, no.
+    const off = await t.auth.axeda.businesses.setStatus(
+      x.owner.actor,
+      business.id,
+      business.version,
+      'inactive',
+    );
+    const inactive = await create(x.adminA, business.id);
+    expect(inactive.status).toBe(409);
+    expect(inactive.body).toMatchObject({ code: 'TEMPORA_BUSINESS_INACTIVE' });
+
+    // En uno borrado, tampoco; y una sede suya borrada no se restaura.
+    await t.auth.axeda.businesses.setStatus(x.owner.actor, business.id, off.version, 'active');
+    await as(t, x.adminA)
+      .post('/api/auth/axeda/site/delete', { id: site.body.id, version: site.body.version })
+      .expect(200);
+    const live = await t.auth.axeda.businesses.get(x.owner.actor, business.id);
+    await t.auth.axeda.businesses.delete(x.owner.actor, business.id, live.version);
+    const gone = await create(x.adminA, business.id);
+    expect(gone.status).toBe(404);
+    const { rows } = await t.auth.pool.query<{ version: number }>(
+      `SELECT version FROM "axedaSite" WHERE id = $1`,
+      [site.body.id],
+    );
+    const restore = await as(t, x.adminA).post('/api/auth/axeda/site/restore', {
+      id: site.body.id,
+      version: rows[0]!.version,
+    });
+    expect(restore.status).toBe(409);
+    expect(restore.body).toMatchObject({ code: 'TEMPORA_SITE_BUSINESS_GONE' });
+
+    // A otra compañía no se le explica nada: responde Axeda.
+    const foreign = await create(x.adminB);
+    expect([403, 404]).toContain(foreign.status);
   });
 
   it('un negocio con sedes no se borra; ya sin sedes, sí', async () => {
