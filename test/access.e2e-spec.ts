@@ -360,6 +360,49 @@ describe('Los administradores crean y configuran sedes', () => {
     await deleteBusiness(x.adminA, business.body.version).expect(200);
   });
 
+  it('un negocio solo guarda sus datos de Tempora, bien formados', async () => {
+    const details = {
+      description: 'Planta de ensamble en el Bajío',
+      code: 'MFG-01',
+      contact: { name: 'Laura Pérez', phone: '+523312345678', email: 'laura@empresa.mx' },
+    };
+    const created = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
+      companyId: x.companyA.id,
+      slug: `con-datos-${Date.now()}`,
+      name: 'Negocio con datos',
+      metadata: details,
+    });
+    expect(created.status).toBe(200);
+    expect(created.body.metadata).toEqual(details);
+
+    const bad = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
+      companyId: x.companyA.id,
+      slug: `datos-malos-${Date.now()}`,
+      name: 'Datos malos',
+      metadata: { color: 'rojo', contact: { email: 'no-es-correo' } },
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({
+      code: 'TEMPORA_BUSINESS_DETAILS_INVALID',
+      details: { fields: expect.arrayContaining(['color', 'contact.email']) },
+    });
+
+    const update = (metadata: unknown) =>
+      as(t, x.adminA).post('/api/auth/axeda/business/update', {
+        id: created.body.id,
+        version: created.body.version,
+        metadata,
+      });
+    const badUpdate = await update({ code: 'x'.repeat(41) });
+    expect(badUpdate.status).toBe(400);
+    expect(badUpdate.body).toMatchObject({ details: { fields: ['code'] } });
+
+    // Cambiarlos reemplaza todos: quitar el contacto es mandarlo sin él.
+    const updated = await update({ description: 'Planta norte' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.metadata).toEqual({ description: 'Planta norte' });
+  });
+
   it('el líder y el trabajador no crean sedes ni cambian su ubicación', async () => {
     for (const who of [x.leaderA1, x.workerA1]) {
       const r = await as(t, who).post('/api/auth/axeda/site/create', {

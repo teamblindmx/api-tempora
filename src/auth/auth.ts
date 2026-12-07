@@ -12,6 +12,7 @@ import {
 import type { Axeda, AssignmentScope } from '@teamblind/axeda-core';
 import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
+import { businessDetailsProblems } from './business-details.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
 import type { Mailer, PhoneChannel, PhoneSender } from './messaging.js';
@@ -139,6 +140,11 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
         if (ctx.path === '/axeda/business/delete') {
           const session = await getSessionFromCtx(ctx);
           if (session) await businessDeleteRule(pool, instance(), session.user.id, ctx.body);
+          return;
+        }
+        if (ctx.path === '/axeda/business/create' || ctx.path === '/axeda/business/update') {
+          // Sin sesión responde Axeda (401).
+          if (await getSessionFromCtx(ctx)) businessDetailsRule(ctx.body);
           return;
         }
         if (!isGrantRoute(ctx.path)) return;
@@ -280,6 +286,23 @@ async function businessDeleteRule(pool: pg.Pool, ax: Axeda, userId: string, body
     code: 'TEMPORA_BUSINESS_HAS_SITES',
     message: 'El negocio todavía tiene sedes. Elimínalas antes de eliminar el negocio.',
     details: { sites: business.sites },
+  });
+}
+
+/**
+ * Los datos de un negocio (descripción, clave y contacto) van en su `metadata`, que Axeda acepta libre: solo
+ * se guardan los campos de Tempora, bien formados. No revela nada de la compañía, así que se dice a cualquiera
+ * con sesión; quien no puede cambiar el negocio recibe después el 403 o 404 de Axeda si los datos sirven.
+ */
+function businessDetailsRule(body: unknown) {
+  const metadata = field(body, 'metadata');
+  if (metadata === undefined) return;
+  const fields = businessDetailsProblems(metadata);
+  if (fields.length === 0) return;
+  throw new APIError('BAD_REQUEST', {
+    code: 'TEMPORA_BUSINESS_DETAILS_INVALID',
+    message: 'Revisa los datos del negocio: descripción, clave y contacto.',
+    details: { fields },
   });
 }
 
