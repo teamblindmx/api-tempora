@@ -48,9 +48,12 @@ const leader = () => x.leaderA1;
 
 async function checkIn(user: TestUser, iso: string) {
   setNow(iso);
-  const code = (await as(t, leader()).post(`/api/v1/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201))
-    .body.code as string;
-  return as(t, user).post(`/api/v1/sites/${site()}/attendance/check-in`, { code, location: NEAR }).expect(201);
+  const code = (
+    await as(t, leader()).post(`/api/v1/sites/${site()}/daily-code`, { ttlMinutes: 30 }).expect(201)
+  ).body.code as string;
+  return as(t, user)
+    .post(`/api/v1/sites/${site()}/attendance/check-in`, { code, location: NEAR })
+    .expect(201);
 }
 function checkOut(user: TestUser, iso: string, body: object = {}) {
   setNow(iso);
@@ -69,7 +72,8 @@ const personIn = (body: { items: { person: { userId: string } }[] }, u: TestUser
     days: Record<string, unknown>[];
   };
 const notices = () => as(t, leader()).get(`/api/v1/sites/${site()}/notices?status=all`).expect(200);
-const commission = (by: TestUser, body: object) => as(t, by).post(`/api/v1/sites/${site()}/commissions`, body);
+const commission = (by: TestUser, body: object) =>
+  as(t, by).post(`/api/v1/sites/${site()}/commissions`, body);
 
 /** Acciones de auditoría de comisiones de una compañía (con RLS, como la API). */
 async function auditOf(companyId: string) {
@@ -200,8 +204,12 @@ describe('Horas extra dobles y triples (regla 15)', () => {
   it('la semana de nómina se configura por compañía (solo el administrador) y cambia el corte', async () => {
     const get = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/settings`).expect(200);
     expect(get.body).toMatchObject({ companyId: x.companyA.id, payrollWeekStart: 1, updatedAt: null });
-    await as(t, leader()).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 }).expect(403);
-    await as(t, x.adminA).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 7 }).expect(400);
+    await as(t, leader())
+      .put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 })
+      .expect(403);
+    await as(t, x.adminA)
+      .put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 7 })
+      .expect(400);
     const put = await as(t, x.adminA)
       .put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 3 })
       .expect(200);
@@ -214,7 +222,9 @@ describe('Horas extra dobles y triples (regla 15)', () => {
     expect(b.totals).toMatchObject({ extraMinutes: 300, doubleMinutes: 300, tripleMinutes: 0 });
     expect(b.limit).toBe('ok');
 
-    await as(t, x.adminA).put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 1 }).expect(200);
+    await as(t, x.adminA)
+      .put(`/api/v1/companies/${x.companyA.id}/settings`, { payrollWeekStart: 1 })
+      .expect(200);
   });
 
   it('el trabajador y el encargado no ven la semana de otros; la otra compañía tampoco', async () => {
@@ -246,7 +256,9 @@ describe('Comisiones (regla 11)', () => {
     expect(r.body).toMatchObject({ late: false, lateExcused: true, lateMinutes: 210 });
     expect(r.body.commission).toMatchObject({ id: c.body.id });
 
-    const panel = await as(t, leader()).get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-07`).expect(200);
+    const panel = await as(t, leader())
+      .get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-07`)
+      .expect(200);
     expect(panel.body.summary.late).toBe(0);
   });
 
@@ -281,7 +293,9 @@ describe('Comisiones (regla 11)', () => {
     expect(d.commission).toMatchObject({ reason: 'Capacitación en la oficina central', endsAt: null });
     expect(panel.body.summary).toMatchObject({ commission: 1 });
 
-    const cal = await as(t, dani).get(`/api/v1/sites/${site()}/attendance/me/calendar?month=2026-12`).expect(200);
+    const cal = await as(t, dani)
+      .get(`/api/v1/sites/${site()}/attendance/me/calendar?month=2026-12`)
+      .expect(200);
     const day = cal.body.days.find((c: { date: string }) => c.date === '2026-12-09');
     expect(day).toMatchObject({ status: 'commission', record: null });
     expect(cal.body.totals.commissionDays).toBe(1);
@@ -302,14 +316,18 @@ describe('Comisiones (regla 11)', () => {
       .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'x' })
       .expect(400);
     const cancelled = await as(t, leader())
-      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
+      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, {
+        reason: 'Se marcó por error',
+      })
       .expect(200);
     expect(cancelled.body).toMatchObject({
       cancelledBy: leader().userId,
       cancelReason: 'Se marcó por error',
     });
     const again = await as(t, leader())
-      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, { reason: 'Se marcó por error' })
+      .post(`/api/v1/sites/${site()}/commissions/${mine.commission.id}/cancel`, {
+        reason: 'Se marcó por error',
+      })
       .expect(409);
     expect(again.body.code).toBe('TEMPORA_COMMISSION_CANCELLED');
     await commission(leader(), body).expect(201);

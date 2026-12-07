@@ -276,7 +276,9 @@ describe('Exportación a PDF', () => {
 
   it('el administrador lo baja de toda la compañía; otra compañía no', async () => {
     const res = await binary(
-      as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`),
+      as(t, x.adminA).get(
+        `/api/v1/companies/${x.companyA.id}/attendance/export/pdf?from=2026-12-01&to=2026-12-07`,
+      ),
     ).expect(200);
     expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
     await as(t, x.adminB)

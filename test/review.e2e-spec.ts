@@ -53,7 +53,8 @@ const correct = (by: TestUser, id: string, body: object, siteId = site()) =>
   as(t, by).post(`/api/v1/sites/${siteId}/attendance/records/${id}/correct`, body);
 const review = (by: TestUser, id: string, body: object = {}) =>
   as(t, by).post(`/api/v1/sites/${site()}/attendance/records/${id}/review`, body);
-const notices = (by: TestUser, status = 'open') => as(t, by).get(`/api/v1/sites/${site()}/notices?status=${status}`);
+const notices = (by: TestUser, status = 'open') =>
+  as(t, by).get(`/api/v1/sites/${site()}/notices?status=${status}`);
 const queue = (by: TestUser) =>
   as(t, by).get(`/api/v1/sites/${site()}/attendance/review?from=2026-12-01&to=2026-12-31`);
 type NoticeBody = { attendanceRecordId: string | null; justificationId: string | null; kind: string };
@@ -172,7 +173,9 @@ describe('Avisos al líder (regla 8)', () => {
       kind: 'justification',
       detail: ['absence'],
     });
-    await as(t, x.leaderA1).post(`/api/v1/sites/${site()}/justifications/${j.body.id}/approve`, {}).expect(200);
+    await as(t, x.leaderA1)
+      .post(`/api/v1/sites/${site()}/justifications/${j.body.id}/approve`, {})
+      .expect(200);
     const after = (await notices(x.leaderA1).expect(200)).body.items as NoticeBody[];
     expect(after.find((n) => n.justificationId === j.body.id)).toBeUndefined();
     const all = (await notices(x.leaderA1, 'all').expect(200)).body.items as (NoticeBody & {
@@ -226,7 +229,9 @@ describe('Revisión de jornadas "por revisar"', () => {
     expect(noticesOf((await notices(x.leaderA1).expect(200)).body, rec['ana']!)).toEqual([]);
     const q = await queue(x.leaderA1).expect(200);
     expect(q.body.items.map((i: { record: { id: string } }) => i.record.id)).not.toContain(rec['ana']);
-    const panel = await as(t, x.leaderA1).get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-08`).expect(200);
+    const panel = await as(t, x.leaderA1)
+      .get(`/api/v1/sites/${site()}/attendance/day?date=2026-12-08`)
+      .expect(200);
     const anaEntry = panel.body.entries.find(
       (e: { person: { userId: string } }) => e.person.userId === ana.userId,
     );

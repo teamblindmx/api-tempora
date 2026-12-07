@@ -42,8 +42,11 @@ const manualIn = (by: TestUser, body: object, siteId = x.siteA1.id) =>
 const manualOut = (by: TestUser, body: object, siteId = x.siteA1.id) =>
   as(t, by).post(`/api/v1/sites/${siteId}/attendance/manual/check-out`, body);
 const selfIn = async (user: TestUser, siteId = x.siteA1.id, leader = x.leaderA1) => {
-  const code = (await as(t, leader).post(`/api/v1/sites/${siteId}/daily-code`).expect(201)).body.code as string;
-  return as(t, user).post(`/api/v1/sites/${siteId}/attendance/check-in`, { code, location: NEAR }).expect(201);
+  const code = (await as(t, leader).post(`/api/v1/sites/${siteId}/daily-code`).expect(201)).body
+    .code as string;
+  return as(t, user)
+    .post(`/api/v1/sites/${siteId}/attendance/check-in`, { code, location: NEAR })
+    .expect(201);
 };
 
 /** Todo el texto de un .xlsx (celdas de todas las hojas), para buscar nombres. */
@@ -363,9 +366,15 @@ describe('Calendario', () => {
       .get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)
       .expect(200);
     expect(leader.body.totals.daysWorked).toBe(mine.body.totals.daysWorked);
-    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
-    await as(t, x.adminB).get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`).expect(403);
-    await as(t, x.workerA1).get(`/api/v1/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-1`).expect(400);
+    await as(t, x.workerA1)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`)
+      .expect(403);
+    await as(t, x.adminB)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${ana.userId}/calendar`)
+      .expect(403);
+    await as(t, x.workerA1)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/me/calendar?month=2026-1`)
+      .expect(400);
     // Por la sede de B no se ve nada de A, aunque se pida el mismo usuario.
     const fromB = await as(t, x.adminB)
       .get(`/api/v1/sites/${x.siteB1.id}/attendance/users/${ana.userId}/calendar?month=2026-12`)

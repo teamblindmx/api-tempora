@@ -28,7 +28,8 @@ const NEAR = { latitude: 20.6768, longitude: -103.3474, accuracyM: 12 };
 const setNow = (iso: string) => {
   clock.now = () => new Date(iso);
 };
-const summaryOf = (companyId: string, query = '') => `/api/v1/companies/${companyId}/attendance/summary${query}`;
+const summaryOf = (companyId: string, query = '') =>
+  `/api/v1/companies/${companyId}/attendance/summary${query}`;
 
 type Row = { site: { id: string }; date: string; summary: Record<string, number> };
 const rowOf = (body: { sites: Row[] }, siteId: string) => body.sites.find((s) => s.site.id === siteId);

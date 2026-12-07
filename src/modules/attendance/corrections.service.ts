@@ -308,18 +308,16 @@ export class CorrectionService {
       if (from > to) {
         fail(HttpStatus.UNPROCESSABLE_ENTITY, ATTENDANCE_ERRORS.rangeInvalid, 'El rango está al revés');
       }
-      const all = (
-        await tx.attendanceRecord.findMany({
-          where: {
-            companyId,
-            siteId,
-            workDate: { gte: toDate(from), lte: toDate(to) },
-            reviewReasons: { isEmpty: false },
-          },
-          orderBy: [{ workDate: 'asc' }, { checkInAt: 'asc' }],
-          take: LIST_MAX + 1,
-        })
-      );
+      const all = await tx.attendanceRecord.findMany({
+        where: {
+          companyId,
+          siteId,
+          workDate: { gte: toDate(from), lte: toDate(to) },
+          reviewReasons: { isEmpty: false },
+        },
+        orderBy: [{ workDate: 'asc' }, { checkInAt: 'asc' }],
+        take: LIST_MAX + 1,
+      });
       const { rows: page, hasMore } = capped(all);
       const rows = page.filter((r) => pendingReview(r.reviewReasons, r.reviewedReasons).length > 0);
       const shift = shiftOf(site);

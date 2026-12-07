@@ -104,7 +104,9 @@ describe('Baja de personas', () => {
     expect(rows).toHaveLength(1);
     // Si vuelve a ser parte de la compañía, sus datos siguen ahí.
     await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
-    const back = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}`).expect(200);
+    const back = await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}`)
+      .expect(200);
     expect(back.body.profile).toMatchObject({ department: 'Almacén' });
   });
 
@@ -172,7 +174,9 @@ describe('Baja de personas', () => {
     for (const who of [x.leaderA1, x.workerA1, x.owner]) {
       await offboard(who, x.companyA.id, u.userId).expect(403);
     }
-    await request(t.server).post(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}/offboard`).expect(401);
+    await request(t.server)
+      .post(`/api/v1/companies/${x.companyA.id}/employees/${u.userId}/offboard`)
+      .expect(401);
     expect(await assignmentsOf(x.companyA.id, u.userId)).toHaveLength(1);
   });
 

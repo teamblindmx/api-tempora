@@ -69,7 +69,12 @@ describe('Sedes del gestor', () => {
 
   it('al configurar una sede aparece como configurada y con su horario', async () => {
     await as(t, x.adminA)
-      .put(`/api/v1/sites/${x.siteA1.id}`, { ...location, radiusM: 250, shiftStart: '08:00', shiftEnd: '17:00' })
+      .put(`/api/v1/sites/${x.siteA1.id}`, {
+        ...location,
+        radiusM: 250,
+        shiftStart: '08:00',
+        shiftEnd: '17:00',
+      })
       .expect(200);
     const r = await as(t, x.adminA).get(overviewPath(x.companyA.id)).expect(200);
     const gdl = r.body.items.find((s: { id: string }) => s.id === x.siteA1.id);

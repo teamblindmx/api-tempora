@@ -61,8 +61,12 @@ describe('Roles asignables', () => {
   });
 
   it('el administrador de negocio ofrece menos roles que el de compañía, en su negocio y sus sedes', async () => {
-    const company = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(200);
-    const business = await as(t, bizAdmin).get(`/api/v1/businesses/${businessId}/assignable-roles`).expect(200);
+    const company = await as(t, x.adminA)
+      .get(`/api/v1/companies/${x.companyA.id}/assignable-roles`)
+      .expect(200);
+    const business = await as(t, bizAdmin)
+      .get(`/api/v1/businesses/${businessId}/assignable-roles`)
+      .expect(200);
     const site = await as(t, bizAdmin).get(`/api/v1/sites/${businessSiteId}/assignable-roles`).expect(200);
     expect(keysOf(business.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
     expect(keysOf(business.body.items)).not.toContain('company-admin');
