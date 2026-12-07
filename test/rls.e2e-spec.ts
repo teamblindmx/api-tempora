@@ -12,7 +12,7 @@ beforeAll(async () => {
   db = createPrismaClient(testConfig().DATABASE_URL, 4);
   for (const c of [A, B]) {
     const s = await withCompany(db, c, (tx) =>
-      tx.site.create({ data: { companyId: c, name: `sede-${c}`, latitude: 20, longitude: -103 } }),
+      tx.site.create({ data: { companyId: c, id: `sede-${c}`, latitude: 20, longitude: -103 } }),
     );
     ids[c] = s.id;
     await withCompany(db, c, (tx) =>
@@ -86,19 +86,19 @@ describe('Aislamiento en la base (rol de la API)', () => {
 
   it('actualización y borrado sobre filas de otra compañía no afectan nada', async () => {
     const u = await withCompany(db, A, (tx) =>
-      tx.site.updateMany({ where: { id: ids[B]! }, data: { name: 'x' } }),
+      tx.site.updateMany({ where: { id: ids[B]! }, data: { radiusM: 999 } }),
     );
     expect(u.count).toBe(0);
     const d = await withCompany(db, A, (tx) => tx.site.deleteMany({ where: { id: ids[B]! } }));
     expect(d.count).toBe(0);
     const b = await withCompany(db, B, (tx) => tx.site.findUnique({ where: { id: ids[B]! } }));
-    expect(b?.name).toBe(`sede-${B}`);
+    expect(b?.radiusM).toBe(500);
   });
 
   it('no se puede insertar ni mover filas a otra compañía', async () => {
     await expect(
       withCompany(db, A, (tx) =>
-        tx.site.create({ data: { companyId: B, name: 'x', latitude: 0, longitude: 0 } }),
+        tx.site.create({ data: { companyId: B, id: randomUUID(), latitude: 0, longitude: 0 } }),
       ),
     ).rejects.toThrow(/row-level security/);
     await expect(
@@ -118,7 +118,7 @@ describe('Aislamiento en la base (rol de la API)', () => {
     expect(await db.site.findMany()).toEqual([]);
     expect(await db.$queryRaw`SELECT * FROM app.site`).toEqual([]);
     await expect(
-      db.site.create({ data: { companyId: A, name: 'x', latitude: 0, longitude: 0 } }),
+      db.site.create({ data: { companyId: A, id: randomUUID(), latitude: 0, longitude: 0 } }),
     ).rejects.toThrow(/row-level security/);
   });
 
@@ -193,5 +193,447 @@ describe('Concurrencia en un solo pool', () => {
 
   it('identificadores aleatorios de otra compañía siguen sin verse', async () => {
     expect(await withCompany(db, randomUUID(), (tx) => tx.site.count())).toBe(0);
+  });
+});
+
+describe('Jornada: códigos y marcajes', () => {
+  const now = new Date('2026-12-01T14:00:00Z');
+  const codes: Record<string, string> = {};
+  const records: Record<string, string> = {};
+
+  beforeAll(async () => {
+    for (const c of [A, B]) {
+      const code = await withCompany(db, c, (tx) =>
+        tx.dailyCode.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            code: '123456',
+            createdBy: 'u',
+            createdAt: now,
+            expiresAt: new Date(now.getTime() + 30 * 60_000),
+          },
+        }),
+      );
+      codes[c] = code.id;
+      const r = await withCompany(db, c, (tx) =>
+        tx.attendanceRecord.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            userId: 'u1',
+            workDate: new Date('2026-12-01T00:00:00Z'),
+            checkInAt: now,
+            dailyCodeId: code.id,
+          },
+        }),
+      );
+      records[c] = r.id;
+    }
+  });
+
+  it('cada compañía ve solo sus códigos y jornadas, aunque el código coincida', async () => {
+    const found = await withCompany(db, A, (tx) => tx.dailyCode.findMany({ where: { code: '123456' } }));
+    expect(found.map((c) => c.id)).toEqual([codes[A]]);
+    expect(await withCompany(db, A, (tx) => tx.attendanceRecord.findMany())).toEqual([
+      expect.objectContaining({ id: records[A], companyId: A }),
+    ]);
+    const u = await withCompany(db, A, (tx) =>
+      tx.attendanceRecord.updateMany({ where: { id: records[B]! }, data: { checkOutAt: now } }),
+    );
+    expect(u.count).toBe(0);
+  });
+
+  it('una jornada de A no puede usar un código ni una sede de B (FK compuestas)', async () => {
+    const base = { companyId: A, userId: 'u2', workDate: new Date('2026-12-02T00:00:00Z'), checkInAt: now };
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.attendanceRecord.create({ data: { ...base, siteId: ids[A]!, dailyCodeId: codes[B]! } }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.attendanceRecord.create({ data: { ...base, siteId: ids[B]!, dailyCodeId: codes[A]! } }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+  });
+
+  it('la API no puede borrar jornadas ni códigos (son la evidencia del registro)', async () => {
+    await expect(withCompany(db, A, (tx) => tx.attendanceRecord.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(withCompany(db, A, (tx) => tx.dailyCode.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+  });
+
+  it('una salida anticipada sin motivo no entra a la base', async () => {
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.attendanceRecord.update({
+          where: { id: records[A]! },
+          data: {
+            checkOutAt: new Date(now.getTime() + 3600_000),
+            checkOutKind: 'early',
+            checkOutSource: 'self',
+          },
+        }),
+      ),
+    ).rejects.toThrow(/attendance_early_exit_reason/);
+  });
+
+  it('marcado manual: sin código, pero con autor y comentario; nunca por uno mismo', async () => {
+    const base = {
+      companyId: A,
+      siteId: ids[A]!,
+      userId: 'u3',
+      workDate: new Date('2026-12-03T00:00:00Z'),
+      checkInAt: now,
+    };
+    const create = (data: object) =>
+      withCompany(db, A, (tx) => tx.attendanceRecord.create({ data: { ...base, ...data } }));
+    // La del trabajador lleva código; sin código solo puede ser manual.
+    await expect(create({})).rejects.toThrow(/attendance_check_in_source/);
+    await expect(create({ checkInSource: 'manual', checkInBy: 'leader' })).rejects.toThrow(
+      /attendance_check_in_source/,
+    );
+    await expect(
+      create({ checkInSource: 'manual', checkInBy: 'leader', checkInComment: '  ' }),
+    ).rejects.toThrow(/attendance_check_in_source/);
+    await expect(
+      create({ checkInSource: 'manual', checkInBy: 'u3', checkInComment: 'Me marco yo' }),
+    ).rejects.toThrow(/attendance_manual_not_self/);
+    const ok = await create({ checkInSource: 'manual', checkInBy: 'leader', checkInComment: 'Sin teléfono' });
+    // Una salida sin origen, o manual sin comentario, tampoco entra.
+    const close = (data: object) =>
+      withCompany(db, A, (tx) =>
+        tx.attendanceRecord.update({
+          where: { id: ok.id },
+          data: { checkOutAt: new Date(now.getTime() + 3600_000), checkOutKind: 'regular', ...data },
+        }),
+      );
+    await expect(close({})).rejects.toThrow(/attendance_check_out_source/);
+    await expect(close({ checkOutSource: 'manual', checkOutBy: 'leader' })).rejects.toThrow(
+      /attendance_check_out_source/,
+    );
+    await expect(
+      close({ checkOutSource: 'manual', checkOutBy: 'leader', checkOutComment: 'Salió con permiso' }),
+    ).resolves.toMatchObject({ checkOutSource: 'manual' });
+  });
+});
+
+describe('Semanas 5 y 6: festivos, justificaciones, horas extra y aviso de privacidad', () => {
+  const now = new Date('2026-12-10T14:00:00Z');
+  const day = new Date('2026-12-10T00:00:00Z');
+  const rec: Record<string, string> = {};
+  const just: Record<string, string> = {};
+
+  beforeAll(async () => {
+    for (const c of [A, B]) {
+      const r = await withCompany(db, c, (tx) =>
+        tx.attendanceRecord.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            userId: 'w1',
+            workDate: day,
+            checkInAt: now,
+            checkInSource: 'manual',
+            checkInBy: 'lider',
+            checkInComment: 'Prueba de aislamiento',
+            checkInLate: true,
+          },
+        }),
+      );
+      rec[c] = r.id;
+      await withCompany(db, c, async (tx) => {
+        await tx.holiday.create({ data: { companyId: c, date: day, name: 'Festivo', createdBy: 'admin' } });
+        const j = await tx.justification.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            userId: 'w1',
+            workDate: day,
+            kind: 'late',
+            attendanceRecordId: r.id,
+            reason: 'Llegué tarde por el tráfico',
+            submittedBy: 'w1',
+            submittedAt: now,
+          },
+        });
+        just[c] = j.id;
+        await tx.overtimeAuthorization.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            userId: 'w1',
+            workDate: day,
+            reason: 'Pedido urgente',
+            authorizedBy: 'lider',
+            authorizedAt: now,
+          },
+        });
+        await tx.privacyAcceptance.create({
+          data: { companyId: c, userId: 'w1', version: 'v1', acceptedAt: now },
+        });
+      });
+    }
+  });
+
+  it('cada compañía ve solo lo suyo en las cuatro tablas', async () => {
+    const seen = await withCompany(db, A, async (tx) => [
+      ...(await tx.holiday.findMany()),
+      ...(await tx.justification.findMany()),
+      ...(await tx.overtimeAuthorization.findMany()),
+      ...(await tx.privacyAcceptance.findMany()),
+    ]);
+    expect(seen).toHaveLength(4);
+    for (const row of seen) expect(row.companyId).toBe(A);
+    const u = await withCompany(db, A, (tx) =>
+      tx.justification.updateMany({
+        where: { id: just[B]! },
+        data: { status: 'approved', resolvedBy: 'x', resolvedAt: now },
+      }),
+    );
+    expect(u.count).toBe(0);
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.holiday.create({ data: { companyId: B, date: day, name: 'Ajeno', createdBy: 'x' } }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it('una justificación o una autorización de A no apuntan a la sede ni a la jornada de B', async () => {
+    const base = {
+      companyId: A,
+      userId: 'w2',
+      workDate: day,
+      reason: 'Motivo de prueba',
+      submittedBy: 'w2',
+      submittedAt: now,
+    };
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.justification.create({
+          data: { ...base, siteId: ids[A]!, kind: 'late', attendanceRecordId: rec[B]! },
+        }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.justification.create({ data: { ...base, siteId: ids[B]!, kind: 'absence' } }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.overtimeAuthorization.create({
+          data: {
+            companyId: A,
+            siteId: ids[B]!,
+            userId: 'w2',
+            workDate: day,
+            reason: 'Otra sede',
+            authorizedBy: 'l',
+            authorizedAt: now,
+          },
+        }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+  });
+
+  it('la aceptación del aviso es de solo inserción; justificaciones y horas extra no se borran', async () => {
+    await expect(
+      withCompany(db, A, (tx) => tx.privacyAcceptance.updateMany({ data: { version: 'v2' } })),
+    ).rejects.toThrow(/permission denied/);
+    await expect(withCompany(db, A, (tx) => tx.privacyAcceptance.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(withCompany(db, A, (tx) => tx.justification.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(withCompany(db, A, (tx) => tx.overtimeAuthorization.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+  });
+
+  it('la base impide resolver la propia, rechazar sin comentario o autorizarse horas extra', async () => {
+    const resolve = (data: object) =>
+      withCompany(db, A, (tx) => tx.justification.update({ where: { id: just[A]! }, data }));
+    await expect(resolve({ status: 'approved', resolvedBy: 'w1', resolvedAt: now })).rejects.toThrow(
+      /justification_not_self/,
+    );
+    await expect(resolve({ status: 'rejected', resolvedBy: 'lider', resolvedAt: now })).rejects.toThrow(
+      /justification_status/,
+    );
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.overtimeAuthorization.create({
+          data: {
+            companyId: A,
+            siteId: ids[A]!,
+            userId: 'w3',
+            workDate: day,
+            reason: 'Para mí',
+            authorizedBy: 'w3',
+            authorizedAt: now,
+          },
+        }),
+      ),
+    ).rejects.toThrow(/overtime_not_self/);
+  });
+
+  it('un solo festivo de compañía por fecha aunque la sede sea NULL', async () => {
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.holiday.create({ data: { companyId: A, date: day, name: 'Otro', createdBy: 'x' } }),
+      ),
+    ).rejects.toThrow(/Unique constraint/i);
+    // En la sede sí cabe uno propio el mismo día.
+    await withCompany(db, A, (tx) =>
+      tx.holiday.create({
+        data: { companyId: A, siteId: ids[A]!, date: day, name: 'Local', createdBy: 'x' },
+      }),
+    );
+  });
+});
+
+describe('Semana 7: correcciones y avisos', () => {
+  const now = new Date('2026-12-11T14:00:00Z');
+  const day = new Date('2026-12-11T00:00:00Z');
+  const rec: Record<string, string> = {};
+
+  const correction = (c: string, data: object = {}) =>
+    withCompany(db, c, (tx) =>
+      tx.attendanceCorrection.create({
+        data: {
+          companyId: c,
+          siteId: ids[c]!,
+          attendanceRecordId: rec[c]!,
+          userId: 'w1',
+          correctedBy: 'lider',
+          correctedAt: now,
+          checkInBefore: now,
+          checkInAfter: new Date('2026-12-11T13:55:00Z'),
+          comment: 'Llegó antes, marcó tarde',
+          ...data,
+        },
+      }),
+    );
+
+  beforeAll(async () => {
+    for (const c of [A, B]) {
+      const r = await withCompany(db, c, (tx) =>
+        tx.attendanceRecord.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            userId: 'w1',
+            workDate: day,
+            checkInAt: now,
+            checkInSource: 'manual',
+            checkInBy: 'lider',
+            checkInComment: 'Prueba de aislamiento',
+            reviewReasons: ['entry:no-location'],
+          },
+        }),
+      );
+      rec[c] = r.id;
+      await correction(c);
+      await withCompany(db, c, (tx) =>
+        tx.notice.create({
+          data: {
+            companyId: c,
+            siteId: ids[c]!,
+            kind: 'attendance-review',
+            userId: 'w1',
+            workDate: day,
+            attendanceRecordId: r.id,
+            detail: ['entry:no-location'],
+            createdAt: now,
+          },
+        }),
+      );
+    }
+  });
+
+  it('cada compañía ve solo sus correcciones y avisos', async () => {
+    for (const c of [A, B]) {
+      const [corrections, notices] = await withCompany(db, c, (tx) =>
+        Promise.all([tx.attendanceCorrection.findMany(), tx.notice.findMany()]),
+      );
+      expect(corrections.map((x) => x.companyId)).toEqual([c]);
+      expect(notices.map((x) => x.companyId)).toEqual([c]);
+    }
+    expect(
+      await withCompany(db, A, (tx) =>
+        tx.notice.updateMany({ where: { companyId: B }, data: { detail: [] } }),
+      ),
+    ).toEqual({ count: 0 });
+  });
+
+  it('una corrección o un aviso de A no apuntan a la jornada de B (FK compuesta)', async () => {
+    await expect(correction(A, { attendanceRecordId: rec[B]! })).rejects.toThrow(/Foreign key constraint/i);
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.notice.create({
+          data: {
+            companyId: A,
+            siteId: ids[A]!,
+            kind: 'attendance-review',
+            userId: 'w2',
+            workDate: day,
+            attendanceRecordId: rec[B]!,
+            createdAt: now,
+          },
+        }),
+      ),
+    ).rejects.toThrow(/Foreign key constraint/i);
+  });
+
+  it('el historial de correcciones es de solo inserción; los avisos no se borran', async () => {
+    await expect(
+      withCompany(db, A, (tx) => tx.attendanceCorrection.updateMany({ data: { comment: 'Otra cosa' } })),
+    ).rejects.toThrow(/permission denied/);
+    await expect(withCompany(db, A, (tx) => tx.attendanceCorrection.deleteMany({}))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(withCompany(db, A, (tx) => tx.notice.deleteMany({}))).rejects.toThrow(/permission denied/);
+  });
+
+  it('la base impide corregirse o revisarse a uno mismo, correcciones vacías y revisar motivos que no hay', async () => {
+    await expect(correction(A, { correctedBy: 'w1' })).rejects.toThrow(/correction_not_self/);
+    await expect(correction(A, { checkInAfter: now })).rejects.toThrow(/correction_changes/);
+    await expect(
+      correction(A, { checkOutBefore: null, checkOutAfter: new Date('2026-12-11T23:00:00Z') }),
+    ).rejects.toThrow(/correction_exit_exists/);
+    const update = (data: object) =>
+      withCompany(db, A, (tx) => tx.attendanceRecord.update({ where: { id: rec[A]! }, data }));
+    await expect(
+      update({ reviewedReasons: ['entry:no-location'], reviewedAt: now, reviewedBy: 'w1' }),
+    ).rejects.toThrow(/attendance_review_correct_not_self/);
+    await expect(
+      update({ reviewedReasons: ['exit:off-schedule'], reviewedAt: now, reviewedBy: 'lider' }),
+    ).rejects.toThrow(/attendance_reviewed/);
+    await expect(update({ correctedAt: now, correctedBy: 'w1' })).rejects.toThrow(
+      /attendance_review_correct_not_self/,
+    );
+  });
+
+  it('a lo más un aviso pendiente por jornada', async () => {
+    await expect(
+      withCompany(db, A, (tx) =>
+        tx.notice.create({
+          data: {
+            companyId: A,
+            siteId: ids[A]!,
+            kind: 'attendance-review',
+            userId: 'w1',
+            workDate: day,
+            attendanceRecordId: rec[A]!,
+            createdAt: now,
+          },
+        }),
+      ),
+    ).rejects.toThrow(/Unique constraint/i);
   });
 });

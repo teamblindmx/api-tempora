@@ -1,5 +1,7 @@
 # compiled output
 /dist
+# compilado de npm run pilot:setup (aparte de dist para no chocar con start:dev)
+/dist-cli
 /node_modules
 /build
 
@@ -59,3 +61,13 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
+
+# Herramientas de agentes y editores (locales de cada quien, nunca al repositorio)
+.claude/
+.skipper/
+.agents/
+.windsurf/
+# Skipper — machine-local artifacts (hook scratch + derived index), never commit
+.claude/.skipper-*
+.skipper/*
+!.skipper/receipts/
