@@ -66,6 +66,14 @@ bloqueada) y `POST /companies/:companyId/subscription/checkout` (`subscription:m
 solo lectura) que pide a la plataforma la URL de Stripe Checkout o del portal y vuelve a
 `APP_URL/suscripcion`. Tempora nunca habla con Stripe.
 
+Desde el 2026-12-07 sigue el contrato v1.1 a v1.5 como Gestia: `GET billing` (acciones permitidas,
+cambio programado, cobro pendiente y tarjeta), `GET plans`, `GET invoices?after=` (por cursor),
+`GET plan-change?plan=` (vista previa, `subscription:manage`) y `POST actions` (contratar, cambiar de
+plan, deshacer la baja, cancelar con motivo, reanudar, pagar lo pendiente, cambiar la tarjeta, portal),
+con `Idempotency-Key` opcional y auditadas como `subscription.<acción>`. Las tarjetas guardadas (v1.3)
+no se implementan: se cambian en el portal de Stripe. Sin Stripe.js, cuando la plataforma pide
+confirmar (3DS) se manda a la URL de pago de la factura o al portal. `checkout` queda por compatibilidad.
+
 **Swagger** solo fuera de producción.
 
 ## Consecuencias
