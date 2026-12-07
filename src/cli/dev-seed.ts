@@ -119,8 +119,8 @@ try {
     }
   };
   await give('admin', 'company-admin', { type: 'company', id: a.companyId });
-  await give('negocio', 'business-admin', { type: 'business', id: a.businessId! });
-  await give('rh', 'hr', { type: 'business', id: a.businessId! });
+  await give('negocio', 'business-admin', { type: 'business', id: a.businessId });
+  await give('rh', 'hr', { type: 'business', id: a.businessId });
   await give('lider', 'leader', { type: 'site', id: a.siteId });
   await give('trabajador', 'worker', { type: 'site', id: a.siteId });
   await give('trabajador2', 'worker', { type: 'site', id: a.siteId });

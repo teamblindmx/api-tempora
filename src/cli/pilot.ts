@@ -37,29 +37,24 @@ const PersonSchema = z
   });
 
 /** El archivo piloto.json (ver docs/runbooks/piloto.example.json). */
-export const PilotSchema = z
-  .object({
-    /** Correo del dueño de la plataforma (npm run bootstrap:admin). Todo se hace a su nombre. */
-    owner: z.email().transform((e) => e.toLowerCase()),
-    company: named,
-    /** Opcional: un negocio de la compañía del que cuelga la sede. */
-    business: named.optional(),
-    site: named.extend({ settings: SiteSettingsSchema }),
-    /** Años cuyos festivos de ley (art. 74 LFT) se cargan para la compañía. */
-    holidayYears: z.array(z.number().int().min(2026).max(2100)).max(5).default([]),
-    /** Vigencia de las invitaciones nuevas, en horas (por omisión, la de Axeda). */
-    invitationTtlHours: z
-      .number()
-      .int()
-      .min(1)
-      .max(24 * 30)
-      .optional(),
-    people: z.array(PersonSchema).max(500).default([]),
-  })
-  .refine((p) => p.business || !p.people.some((x) => x.role === 'business-admin'), {
-    message: 'business-admin necesita "business"',
-    path: ['people'],
-  });
+export const PilotSchema = z.object({
+  /** Correo del dueño de la plataforma (npm run bootstrap:admin). Todo se hace a su nombre. */
+  owner: z.email().transform((e) => e.toLowerCase()),
+  company: named,
+  /** El negocio de la compañía al que pertenece la sede: toda sede tiene uno. */
+  business: named,
+  site: named.extend({ settings: SiteSettingsSchema }),
+  /** Años cuyos festivos de ley (art. 74 LFT) se cargan para la compañía. */
+  holidayYears: z.array(z.number().int().min(2026).max(2100)).max(5).default([]),
+  /** Vigencia de las invitaciones nuevas, en horas (por omisión, la de Axeda). */
+  invitationTtlHours: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 30)
+    .optional(),
+  people: z.array(PersonSchema).max(500).default([]),
+});
 export type PilotInput = z.infer<typeof PilotSchema>;
 
 /** already-invited: tiene una invitación vigente con ese rol (no se le manda otra). */
@@ -67,7 +62,7 @@ export type PersonResult = 'assigned' | 'already-assigned' | 'invited' | 'alread
 
 export interface PilotReport {
   companyId: string;
-  businessId: string | null;
+  businessId: string;
   siteId: string;
   /** Qué se creó en esta corrida (lo demás ya existía). */
   created: { company: boolean; business: boolean; site: boolean; siteSettings: boolean };
@@ -112,19 +107,16 @@ export async function setupPilot(
   }
   const companyId = company.id;
 
-  let businessId: string | null = null;
-  if (input.business) {
-    let business = await findId(
-      auth,
-      'SELECT id FROM "axedaBusiness" WHERE "companyId" = $1 AND slug = $2 AND "deletedAt" IS NULL',
-      [companyId, input.business.slug],
-    );
-    if (!business) {
-      business = await axeda.businesses.create(actor, companyId, input.business);
-      created.business = true;
-    }
-    businessId = business.id;
+  let business = await findId(
+    auth,
+    'SELECT id FROM "axedaBusiness" WHERE "companyId" = $1 AND slug = $2 AND "deletedAt" IS NULL',
+    [companyId, input.business.slug],
+  );
+  if (!business) {
+    business = await axeda.businesses.create(actor, companyId, input.business);
+    created.business = true;
   }
+  const businessId = business.id;
 
   let site = await findId(
     auth,
@@ -140,7 +132,7 @@ export async function setupPilot(
     site = await axeda.sites.create(actor, companyId, {
       slug: input.site.slug,
       name: input.site.name,
-      ...(businessId ? { businessId } : {}),
+      businessId,
     });
     created.site = true;
   }
@@ -154,7 +146,7 @@ export async function setupPilot(
   await cls.run(async () => {
     cls.set('actor', actor);
     cls.set('companyId', companyId);
-    if (businessId) cls.set('businessId', businessId);
+    cls.set('businessId', businessId);
     cls.set('siteId', siteId);
     created.siteSettings = !(await sites.findById(siteId));
     await sites.save(input.site.settings);
@@ -169,7 +161,7 @@ export async function setupPilot(
   };
   const scopeOf = (role: PilotRole): AssignmentScope => {
     if (role === 'company-admin') return { type: 'company', id: companyId };
-    if (role === 'business-admin') return { type: 'business', id: businessId! };
+    if (role === 'business-admin') return { type: 'business', id: businessId };
     return { type: 'site', id: siteId };
   };
 

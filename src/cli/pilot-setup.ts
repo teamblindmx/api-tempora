@@ -64,11 +64,7 @@ const ctx = await NestFactory.createApplicationContext(AppModule.forRoot(config,
 try {
   const report = await setupPilot(ctx, auth, parsed.data, { resendInvitations: resend });
   console.info(`Compañía ${parsed.data.company.slug}: ${yes(report.created.company)} (${report.companyId})`);
-  if (report.businessId) {
-    console.info(
-      `Negocio ${parsed.data.business!.slug}: ${report.created.business ? 'creado' : 'ya existía'}`,
-    );
-  }
+  console.info(`Negocio ${parsed.data.business.slug}: ${report.created.business ? 'creado' : 'ya existía'}`);
   console.info(
     `Sede ${parsed.data.site.slug}: ${yes(report.created.site)} (${report.siteId}), configuración guardada`,
   );

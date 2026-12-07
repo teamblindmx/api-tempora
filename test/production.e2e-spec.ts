@@ -179,7 +179,8 @@ describe('Alta del piloto', () => {
     expect(r.success).toBe(false);
     const paths = r.error!.issues.map((i) => i.path.join('.'));
     expect(paths).toEqual(
-      expect.arrayContaining(['owner', 'company.slug', 'site.settings.latitude', 'people.0']),
+      // Sin negocio tampoco: toda sede pertenece a uno.
+      expect.arrayContaining(['owner', 'company.slug', 'business', 'site.settings.latitude', 'people.0']),
     );
   });
 
@@ -191,6 +192,7 @@ describe('Alta del piloto', () => {
         PilotSchema.parse({
           owner: 'nadie@example.com',
           company: { slug: 'nunca', name: 'Nunca' },
+          business: { slug: 'manufactura', name: 'Manufactura' },
           site: { slug: 'gdl', name: 'GDL', settings: { latitude: 20, longitude: -103 } },
         }),
       ),
