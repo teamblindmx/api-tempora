@@ -5,7 +5,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import type { ClienteDePlataforma } from '@teamblind/gestor-global-contrato';
+import type { ClienteDePlataforma } from '@teamblindmx/gestor-global-contrato';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { fromContract } from './entitlements.js';
 import { PLATFORM_CLIENT } from './platform-client.js';

@@ -1,4 +1,4 @@
-import { derechosDePrueba } from '@teamblind/gestor-global-contrato/testing';
+import { derechosDePrueba } from '@teamblindmx/gestor-global-contrato/testing';
 import { describe, expect, it } from 'vitest';
 import { type Permission, PERMISSIONS } from '../auth/permissions.js';
 import { decideAccess, fitsLimit, fromContract, LIMITS, limitOf } from './entitlements.js';

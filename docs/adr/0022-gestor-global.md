@@ -8,8 +8,8 @@
 Tempora iba a tener su propio panel de dueño, pero haría lo mismo que GestorGlobal, la plataforma de
 TeamBlind que ya administra Gestia: clientes, planes, cobro con Stripe, suspender y reactivar, soporte
 y métricas. GestorGlobal habla con cada producto por un contrato firmado (v1, paquete
-`@teamblind/gestor-global-contrato` 0.1.0-alpha.2) y no necesita código por producto: lee su
-manifiesto. Hasta ahora Tempora no tenía suscripciones: toda compañía tenía acceso completo.
+`@teamblindmx/gestor-global-contrato` de GitHub Packages, 0.1.0-alpha.7 desde el 2026-12-07; antes,
+`@teamblind/...` 0.1.0-alpha.2 de npm) y no necesita código por producto: lee su manifiesto. Hasta ahora Tempora no tenía suscripciones: toda compañía tenía acceso completo.
 
 ## Decisión
 
@@ -65,6 +65,14 @@ compañía ahora tiene `axeda:site:manage` para crear sus sedes sin pedírselo a
 bloqueada) y `POST /companies/:companyId/subscription/checkout` (`subscription:manage`, se permite en
 solo lectura) que pide a la plataforma la URL de Stripe Checkout o del portal y vuelve a
 `APP_URL/suscripcion`. Tempora nunca habla con Stripe.
+
+Desde el 2026-12-07 sigue el contrato v1.1 a v1.5 como Gestia: `GET billing` (acciones permitidas,
+cambio programado, cobro pendiente y tarjeta), `GET plans`, `GET invoices?after=` (por cursor),
+`GET plan-change?plan=` (vista previa, `subscription:manage`) y `POST actions` (contratar, cambiar de
+plan, deshacer la baja, cancelar con motivo, reanudar, pagar lo pendiente, cambiar la tarjeta, portal),
+con `Idempotency-Key` opcional y auditadas como `subscription.<acción>`. Las tarjetas guardadas (v1.3)
+no se implementan: se cambian en el portal de Stripe. Sin Stripe.js, cuando la plataforma pide
+confirmar (3DS) se manda a la URL de pago de la factura o al portal. `checkout` queda por compatibilidad.
 
 **Swagger** solo fuera de producción.
 

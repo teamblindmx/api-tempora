@@ -13,8 +13,8 @@ import {
   type recuperacionDeAccesoSchema,
   type RespuestaDeEvento,
   TIPOS_DE_EVENTO,
-} from '@teamblind/gestor-global-contrato';
-import { ErrorHttpDelContrato } from '@teamblind/gestor-global-contrato/nest';
+} from '@teamblindmx/gestor-global-contrato';
+import { ErrorHttpDelContrato } from '@teamblindmx/gestor-global-contrato/nest';
 import { isAxedaError } from '@teamblind/axeda-core';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';

@@ -1,18 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import type { Derechos, Llave } from '@teamblind/gestor-global-contrato';
+import type { Derechos, Llave } from '@teamblindmx/gestor-global-contrato';
 import {
   cabecerasFirmadas,
   derechosDePrueba,
   eventoDeDerechos,
   nuevoTenantId,
   SimuladorDePlataforma,
-} from '@teamblind/gestor-global-contrato/testing';
+} from '@teamblindmx/gestor-global-contrato/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   as,
   createTenants,
   FRONTEND,
+  ownerRollback,
   signInByPhone,
   startApp,
   type Tenants,
@@ -352,9 +353,195 @@ describe('Foto de derechos y acceso', () => {
     sim.derechos.set(tenantId, lost);
     const { Reconciliation } = await import('../src/platform/reconciliation.js');
     expect(await t.app.get(Reconciliation).run()).toBe(1);
-    const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
-    expect(sub.body.status).toBe('cancelada');
+    const current = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
+    expect(current.body.status).toBe('cancelada');
     await sendSnapshot({ limites: { trabajadores_activos: 10, sedes_activas: 5 } }).expect(200);
+  });
+});
+
+const sub = (path = '') => `/api/v1/companies/${companyId}/subscription${path}`;
+const invoice = (id: string) => ({
+  id,
+  numero: `T-${id}`,
+  fecha: '2026-12-01T18:20:11.000Z',
+  motivo: 'renovacion' as const,
+  total: { centavos: 69900, moneda: 'MXN' },
+  estado: 'pagada' as const,
+  urlPdf: `https://pay.stripe.test/${id}.pdf`,
+  urlPago: null,
+});
+
+describe('Mi suscripción (contrato v1.1 a v1.5)', () => {
+  it('acciones, cambio programado, cobro pendiente y tarjeta, con los nombres de Tempora', async () => {
+    sim.estados.set(tenantId, {
+      acciones: ['pagar_pendiente', 'cancelar', 'metodo_de_pago', 'portal'],
+      cambioProgramado: {
+        plan: { codigo: 'basico', nombre: 'Básico' },
+        desde: '2027-01-01T00:00:00.000Z',
+      },
+      cobroPendiente: {
+        monto: { centavos: 25000, moneda: 'MXN' },
+        motivo: 'La tarjeta no tiene fondos suficientes.',
+        requiereConfirmacion: false,
+        desde: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    sim.metodosDePago.set(tenantId, {
+      tipo: 'card',
+      marca: 'visa',
+      ultimos4: '4242',
+      vence: { mes: 12, anio: 2027 },
+    });
+    const r = await as(t, owner).get(sub('/billing')).expect(200);
+    expect(r.body).toEqual({
+      actions: ['pay-pending', 'cancel', 'payment-method', 'portal'],
+      scheduledChange: { plan: { code: 'basico', name: 'Básico' }, from: '2027-01-01T00:00:00.000Z' },
+      pendingCharge: {
+        amount: { cents: 25000, currency: 'MXN' },
+        reason: 'La tarjeta no tiene fondos suficientes.',
+        needsConfirmation: false,
+        since: '2026-12-01T00:00:00.000Z',
+      },
+      paymentMethod: { type: 'card', brand: 'visa', last4: '4242', expires: { month: 12, year: 2027 } },
+    });
+    sim.estados.delete(tenantId);
+    sim.metodosDePago.delete(tenantId);
+  });
+
+  it('planes contratables, facturas por página y vista previa del cambio', async () => {
+    const plans = await as(t, owner).get(sub('/plans')).expect(200);
+    expect(plans.body.items.map((p: { code: string }) => p.code)).toEqual(['basico', 'profesional']);
+    expect(plans.body.items[0].price).toEqual({ cents: 29900, currency: 'MXN' });
+
+    sim.facturas.set(tenantId, { facturas: [invoice('in_2')], siguiente: 'in_2' });
+    sim.facturas.set(`${tenantId}:in_2`, { facturas: [invoice('in_1')], siguiente: null });
+    const first = await as(t, owner).get(sub('/invoices')).expect(200);
+    expect(first.body).toMatchObject({ items: [{ id: 'in_2', status: 'pagada' }], next: 'in_2' });
+    const second = await as(t, owner).get(sub('/invoices?after=in_2')).expect(200);
+    expect(second.body).toMatchObject({ items: [{ id: 'in_1', number: 'T-in_1' }], next: null });
+    await as(t, owner).get(sub('/invoices?after=../x')).expect(400);
+
+    const preview = await as(t, owner).get(sub('/plan-change?plan=profesional')).expect(200);
+    expect(preview.body).toMatchObject({
+      plan: { code: 'profesional' },
+      kind: 'upgrade',
+      chargeToday: { cents: 0, currency: 'MXN' },
+      creditApplied: { cents: 0, currency: 'MXN' },
+      nextCharge: { amount: { cents: 69900 } },
+    });
+    const unknown = await as(t, owner).get(sub('/plan-change?plan=no-existe'));
+    expect(unknown.status).toBe(422);
+    expect(unknown.body.code).toBe('TEMPORA_BILLING_PLAN_UNAVAILABLE');
+  });
+
+  it('contratar redirige a Stripe; cancelar aplica la foto nueva y queda en la auditoría', async () => {
+    const pay = await as(t, owner)
+      .post(sub('/actions'), { action: 'subscribe', plan: 'profesional' })
+      .set('Idempotency-Key', 'tempora-prueba-0001')
+      .expect(200);
+    expect(pay.body).toEqual({ result: 'redirect', url: `https://checkout.simulador.test/${tenantId}` });
+    expect(sim.accionesSolicitadas.at(-1)).toMatchObject({
+      solicitud: { accion: 'contratar', plan: 'profesional', volverA: `${FRONTEND}/suscripcion` },
+      idempotencia: 'tempora-prueba-0001',
+    });
+
+    const after = snapshot({
+      cancelarAlFinal: true,
+      limites: { trabajadores_activos: 10, sedes_activas: 5 },
+    });
+    sim.responderAccion = () => ({ resultado: 'programado', derechos: after, cambioProgramado: null });
+    const cancel = await as(t, owner)
+      .post(sub('/actions'), { action: 'cancel', reason: 'too-expensive', comment: 'Por ahora no' })
+      .expect(200);
+    expect(cancel.body).toEqual({ result: 'scheduled', scheduledChange: null });
+    expect(sim.accionesSolicitadas.at(-1)?.solicitud).toEqual({
+      accion: 'cancelar',
+      motivo: 'muy_caro',
+      comentario: 'Por ahora no',
+    });
+    const now = await as(t, owner).get(sub()).expect(200);
+    expect(now.body.cancelAtPeriodEnd).toBe(true);
+    const rows = await ownerRollback<{ after: { result: string; reason: string } }>(async (c) => {
+      await c.query(`SELECT set_config('app.company_id', $1, true)`, [companyId]);
+      return (
+        await c.query(
+          `SELECT after FROM app.audit_log WHERE company_id = $1 AND action = 'subscription.cancel' ORDER BY id`,
+          [companyId],
+        )
+      ).rows;
+    });
+    expect(rows.at(-1)?.after).toEqual({ result: 'scheduled', reason: 'too-expensive' });
+    sim.responderAccion = undefined;
+  });
+
+  it('errores de la plataforma con códigos de Tempora; el rechazo del banco trae su motivo', async () => {
+    sim.responderAccion = () => ({
+      estado: 422,
+      codigo: 'TarjetaRechazada',
+      mensaje: 'La tarjeta no tiene fondos suficientes.',
+    });
+    const declined = await as(t, owner).post(sub('/actions'), { action: 'pay-pending' });
+    expect(declined.status).toBe(422);
+    expect(declined.body).toMatchObject({
+      code: 'TEMPORA_BILLING_CARD_DECLINED',
+      message: 'La tarjeta no tiene fondos suficientes.',
+    });
+
+    sim.responderAccion = () => ({ estado: 409, codigo: 'AccionNoPermitida', mensaje: 'No.' });
+    const stale = await as(t, owner).post(sub('/actions'), { action: 'resume' });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('TEMPORA_BILLING_ACTION_NOT_ALLOWED');
+
+    sim.responderAccion = () => ({ estado: 503, codigo: 'Http503', mensaje: 'Caída.' });
+    const down = await as(t, owner).post(sub('/actions'), { action: 'resume' });
+    // Un 5xx nunca muestra su código ni su texto (problem.ts): el frontend solo ve que falló.
+    expect(down.status).toBe(502);
+    expect(down.body.code).toBe('TEMPORA_INTERNAL');
+    sim.responderAccion = undefined;
+  });
+
+  it('si el banco pide confirmar el pago pendiente, manda a la página de la factura', async () => {
+    sim.responderAccion = () => ({
+      resultado: 'confirmar',
+      secretoDelPago: 'pi_123_secret_abc',
+      llavePublica: 'pk_test_simuladorDePlataforma',
+    });
+    sim.facturas.set(tenantId, {
+      facturas: [
+        {
+          id: 'in_9',
+          numero: null,
+          fecha: '2026-12-02T00:00:00.000Z',
+          motivo: 'renovacion',
+          total: { centavos: 69900, moneda: 'MXN' },
+          estado: 'pendiente',
+          urlPdf: null,
+          urlPago: 'https://invoice.stripe.test/in_9',
+        },
+      ],
+      siguiente: null,
+    });
+    const r = await as(t, owner).post(sub('/actions'), { action: 'pay-pending' }).expect(200);
+    expect(r.body).toEqual({ result: 'redirect', url: 'https://invoice.stripe.test/in_9' });
+    sim.responderAccion = undefined;
+    sim.facturas.delete(tenantId);
+  });
+
+  it('datos inválidos: 400; quien no es propietario no actúa ni ve la vista previa', async () => {
+    await as(t, owner).post(sub('/actions'), { action: 'change-plan' }).expect(400);
+    await as(t, owner).post(sub('/actions'), { action: 'cancel', extra: 1 }).expect(400);
+    await as(t, owner)
+      .post(sub('/actions'), { action: 'resume' })
+      .set('Idempotency-Key', 'corta')
+      .expect(400);
+    await as(t, x.adminA).post(sub('/actions'), { action: 'portal' }).expect(403);
+    await as(t, x.adminA).get(sub('/plan-change?plan=basico')).expect(403);
+  });
+
+  it('una compañía fuera de la plataforma (como el piloto): 404', async () => {
+    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/subscription/billing`);
+    expect(r.status).toBe(404);
+    expect(r.body.code).toBe('TEMPORA_NOT_IN_PLATFORM');
   });
 });
 

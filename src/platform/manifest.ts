@@ -1,4 +1,4 @@
-import type { Manifiesto } from '@teamblind/gestor-global-contrato';
+import type { Manifiesto } from '@teamblindmx/gestor-global-contrato';
 import { LIMITS } from './entitlements.js';
 
 /**
