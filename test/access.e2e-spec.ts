@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   as,
   createTenants,
@@ -161,6 +161,141 @@ describe('Recuperar la contraseña', () => {
       .send({ email: user.email, redirectTo: 'https://malo.example/robar' });
     expect(r.status).toBe(403);
     expect(t.outbox.has(user.email)).toBe(false);
+  });
+});
+
+/** Un número de celular que ninguna otra prueba usa. */
+const freshPhone = () => `+52155${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+
+function requestPhoneReset(phoneNumber: string, ip: string, query = '') {
+  return request(t.server)
+    .post(`/api/auth/phone-number/request-password-reset${query}`)
+    .set('Origin', FRONTEND)
+    .set('X-Forwarded-For', ip)
+    .send({ phoneNumber });
+}
+
+function resetWithPhone(phoneNumber: string, otp: string, newPassword: string, ip: string) {
+  return request(t.server)
+    .post('/api/auth/phone-number/reset-password')
+    .set('Origin', FRONTEND)
+    .set('X-Forwarded-For', ip)
+    .send({ phoneNumber, otp, newPassword });
+}
+
+/** Cuenta solo de teléfono (registro con código), desde su propia IP. */
+async function phoneUser(phoneNumber: string) {
+  const ip = nextIp();
+  t.sms.delete(phoneNumber);
+  await request(t.server)
+    .post('/api/auth/phone-number/send-otp')
+    .set('Origin', FRONTEND)
+    .set('X-Forwarded-For', ip)
+    .send({ phoneNumber })
+    .expect(200);
+  const code = /(\d{6})/.exec(await waitFor(t.sms, phoneNumber))![1]!;
+  await request(t.server)
+    .post('/api/auth/phone-number/verify')
+    .set('Origin', FRONTEND)
+    .set('X-Forwarded-For', ip)
+    .send({ phoneNumber, code })
+    .expect(200);
+}
+
+/** El código de contraseña nueva que llegó al teléfono (el texto del SMS, no el del acceso). */
+async function resetCodeFor(phoneNumber: string) {
+  const text = await waitFor(t.sms, phoneNumber);
+  expect(text).toMatch(/contraseña nueva/);
+  return /(\d{6})/.exec(text)![1]!;
+}
+
+describe('Recuperar la contraseña con un código por WhatsApp (ADR 0024)', () => {
+  it('quien registró su celular en su cuenta de correo crea una contraseña nueva con el código', async () => {
+    const ip = nextIp();
+    const user = await createUser(t, 'concelular', { ip });
+    const phone = freshPhone();
+
+    // Registra su celular desde su cuenta: código al número y verificación con la sesión.
+    t.sms.delete(phone);
+    await as(t, user).post('/api/auth/phone-number/send-otp', { phoneNumber: phone }).expect(200);
+    const code = /(\d{6})/.exec(await waitFor(t.sms, phone))![1]!;
+    const linked = await as(t, user)
+      .post('/api/auth/phone-number/verify', { phoneNumber: phone, code, updatePhoneNumber: true })
+      .expect(200);
+    expect(linked.body.user).toMatchObject({ id: user.userId, phoneNumber: phone });
+
+    t.sms.delete(phone);
+    expect((await requestPhoneReset(phone, ip)).body).toEqual({ status: true });
+    const otp = await resetCodeFor(phone);
+    // El canal no se eligió: decide la API (WhatsApp primero).
+    expect(t.smsChannel.get(phone)).toBeUndefined();
+
+    const nueva = 'contraseña-por-whatsapp-123';
+    expect((await resetWithPhone(phone, '000000', nueva, ip)).status).toBe(400);
+    expect((await resetWithPhone(phone, otp, nueva, ip)).status).toBe(200);
+    // El código solo sirve una vez.
+    expect((await resetWithPhone(phone, otp, 'otra-contraseña-mas-456', ip)).status).toBe(400);
+
+    const withNew = await request(t.server)
+      .post('/api/auth/sign-in/email')
+      .set('Origin', FRONTEND)
+      .set('X-Forwarded-For', ip)
+      .send({ email: user.email, password: nueva });
+    expect(withNew.status).toBe(200);
+    // Restablecer cierra las sesiones que había.
+    await as(t, user).get('/api/auth/axeda/me').expect(401);
+  });
+
+  it('respeta las reglas de la contraseña (12 caracteres o más)', async () => {
+    const ip = nextIp();
+    const phone = freshPhone();
+    await phoneUser(phone);
+    t.sms.delete(phone);
+    await requestPhoneReset(phone, ip).expect(200);
+    const otp = await resetCodeFor(phone);
+    expect((await resetWithPhone(phone, otp, 'corta-123', ip)).status).toBe(400);
+  });
+
+  it('"mándamelo por SMS" pone ese canal primero', async () => {
+    const ip = nextIp();
+    const phone = freshPhone();
+    await phoneUser(phone);
+    t.sms.delete(phone);
+    await requestPhoneReset(phone, ip, '?channel=sms').expect(200);
+    await resetCodeFor(phone);
+    expect(t.smsChannel.get(phone)).toBe('sms');
+  });
+
+  it('responde igual si el número no tiene cuenta y no manda nada', async () => {
+    const phone = freshPhone();
+    const r = await requestPhoneReset(phone, nextIp());
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ status: true });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(t.sms.has(phone)).toBe(false);
+  });
+
+  it('pasado el tope de envíos por número deja de mandar, sin un error que revele la cuenta', async () => {
+    const phone = freshPhone();
+    await phoneUser(phone); // Primer envío del número en la hora.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 4; i++) {
+        t.sms.delete(phone);
+        await requestPhoneReset(phone, nextIp()).expect(200);
+        await resetCodeFor(phone);
+      }
+      // Sexto envío en la hora: el tope por número es 5.
+      t.sms.delete(phone);
+      const r = await requestPhoneReset(phone, nextIp());
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ status: true });
+      expect(t.sms.has(phone)).toBe(false);
+      expect(String(warn.mock.calls)).toMatch(/no se mandó el código de contraseña nueva/);
+      expect(String(warn.mock.calls)).not.toContain(phone);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

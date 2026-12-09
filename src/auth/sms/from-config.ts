@@ -5,7 +5,7 @@ import { twilioSms } from './twilio.js';
 import { metaWhatsApp } from './whatsapp.js';
 
 /**
- * Canales de mensajes al teléfono según la configuración (ADR 0021): WhatsApp (Meta) si
+ * Canales de mensajes al teléfono según la configuración (ADR 0021 y 0024): WhatsApp (Meta) si
  * WHATSAPP_PROVIDER=meta y SMS (Twilio) si SMS_PROVIDER=twilio, cada uno respaldo del otro. Sin
  * ninguno, la consola (solo desarrollo).
  */
@@ -40,5 +40,7 @@ export function phoneFromConfig(config: AppConfig): PhoneSender {
       ),
     });
   }
-  return channels.length === 0 ? consolePhone : routed(channels);
+  return channels.length === 0
+    ? consolePhone
+    : routed(channels, undefined, { invitation: config.INVITATION_PHONE_CHANNEL });
 }

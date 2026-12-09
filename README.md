@@ -152,8 +152,9 @@ esas rutas (403 `TEMPORA_ACTING_LEADER_ROUTE`): se designa en `/sites/:siteId/ac
 Para probar sin gastar, usa las credenciales de prueba de Twilio con `TWILIO_FROM=+15005550006`.
 Los registros guardan el canal y el código de error de Twilio, nunca el texto ni el código de acceso.
 
-`routed` (`src/auth/sms/fallback.ts`) prueba los canales en orden: el código de acceso, primero
-WhatsApp; la invitación, primero SMS (ADR 0021).
+`routed` (`src/auth/sms/fallback.ts`) prueba los canales en orden: todo (código de acceso, código de
+contraseña nueva e invitación) va primero por WhatsApp y el SMS queda de respaldo (ADR 0024). Con
+`INVITATION_PHONE_CHANNEL=sms` la invitación vuelve a salir primero por SMS.
 
 ### WhatsApp con Meta (ADR 0021)
 
@@ -161,7 +162,8 @@ WhatsApp; la invitación, primero SMS (ADR 0021).
    sistema con permiso `whatsapp_business_messaging`. Su token va en `WHATSAPP_ACCESS_TOKEN` y el id del
    número (no el número) en `WHATSAPP_PHONE_NUMBER_ID`.
 2. Crea y espera la aprobación de dos plantillas en español (`es_MX`):
-   - `tempora_codigo`: categoría **Autenticación**, botón "copiar código".
+   - `tempora_codigo`: categoría **Autenticación**, botón "copiar código". Sirve para entrar y para crear
+     una contraseña nueva (Meta fija el texto de estas plantillas).
    - `tempora_invitacion`: categoría **Utilidad**, texto como "Te invitaron a registrar tu jornada en
      Tempora. Toca el botón para crear tu acceso." y un botón de enlace dinámico con la URL
      `APP_URL/invitacion?token={{1}}` (con tu `APP_URL`).
@@ -182,14 +184,17 @@ teléfono (`@phone.invalid`) no se manda nada.
 
 Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
 
-| Qué                         | Ruta                                                                |
-| --------------------------- | ------------------------------------------------------------------- |
-| Registrarse con correo      | `POST /api/auth/sign-up/email` `{ email, password, name }`          |
-| Entrar con correo           | `POST /api/auth/sign-in/email` `{ email, password }`                |
-| Entrar con teléfono         | `POST /api/auth/phone-number/send-otp` y `.../verify`               |
-| Recuperar la contraseña     | `POST /api/auth/request-password-reset` `{ email, redirectTo }`     |
-| Guardar la contraseña nueva | `POST /api/auth/reset-password` `{ newPassword, token }`            |
-| Quién soy y qué puedo hacer | `GET /api/auth/axeda/me` (con `?scopeType=site&scopeId=` por lugar) |
+| Qué                         | Ruta                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| Registrarse con correo      | `POST /api/auth/sign-up/email` `{ email, password, name }`                       |
+| Entrar con correo           | `POST /api/auth/sign-in/email` `{ email, password }`                             |
+| Entrar con teléfono         | `POST /api/auth/phone-number/send-otp` y `.../verify`                            |
+| Recuperar la contraseña     | `POST /api/auth/request-password-reset` `{ email, redirectTo }`                  |
+| Guardar la contraseña nueva | `POST /api/auth/reset-password` `{ newPassword, token }`                         |
+| Recuperar por WhatsApp      | `POST /api/auth/phone-number/request-password-reset` `{ phoneNumber }`           |
+| Guardar con el código       | `POST /api/auth/phone-number/reset-password` `{ phoneNumber, otp, newPassword }` |
+| Registrar mi celular        | `send-otp` y `verify` con `updatePhoneNumber: true` (con sesión)                 |
+| Quién soy y qué puedo hacer | `GET /api/auth/axeda/me` (con `?scopeType=site&scopeId=` por lugar)              |
 
 - La contraseña lleva de 12 a 128 caracteres. Hasta confirmar el correo (enlace que llega al registrarse)
   no se entra: `EMAIL_NOT_VERIFIED`. Quien solo se registra no tiene permisos en ninguna compañía: un
@@ -199,8 +204,10 @@ Todo es de Better Auth bajo `/api/auth` (el frontend usa su cliente):
   exista o no el correo. A quien entró solo por teléfono (`@phone.invalid`) no se le manda nada.
 - **CORS**: la API contesta con credenciales solo a `TRUSTED_ORIGINS` y `BETTER_AUTH_URL` (preflight
   incluido). Con proxy a un solo origen no se usa. Un origen ajeno no recibe cabeceras de CORS.
-- WhatsApp sustituirá al SMS como canal de códigos cuando Meta apruebe la cuenta; hoy el SMS sale por
-  Twilio o consola.
+- Recuperar por WhatsApp (ADR 0024): un código de 6 dígitos al celular **verificado** de la cuenta
+  (primero WhatsApp, `?channel=sms` para SMS). Vence en 5 minutos, 3 intentos, cierra las sesiones y la
+  respuesta es la misma exista o no el número; cuenta en el mismo tope por número que el acceso. Quien
+  tiene cuenta de correo registra antes su celular desde "Mi cuenta".
 
 ### Personas y sedes (ADR 0023)
 

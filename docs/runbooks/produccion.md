@@ -27,32 +27,33 @@ administrada (Railway, Render, Fly o similar) y PostgreSQL 16 es un servicio adm
 
 ## 2. Variables de entorno de la API
 
-| Variable                                                        | Valor en producción                                                                  |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `NODE_ENV`                                                      | `production` (ya viene en la imagen)                                                 |
-| `PORT`                                                          | La que pida la plataforma (3000 por omisión)                                         |
-| `DATABASE_URL`                                                  | Rol `tempora_app`                                                                    |
-| `DATABASE_URL_AUTH`                                             | Rol `tempora_auth`, con `options=-c%20search_path%3Dauth`                            |
-| `DATABASE_URL_OWNER`                                            | Rol `tempora_owner`. Solo para migrar: si la plataforma lo permite, solo en ese paso |
-| `BETTER_AUTH_SECRET`                                            | `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones                       |
-| `BETTER_AUTH_URL`                                               | `https://api.<dominio>` (la API no arranca sin https)                                |
-| `TRUSTED_ORIGINS`                                               | `https://app.<dominio>`                                                              |
-| `COOKIE_DOMAIN`                                                 | `<dominio>` (frontend y API en subdominios del mismo dominio)                        |
-| `APP_URL`                                                       | `https://app.<dominio>` (enlaces de invitación)                                      |
-| `TRUST_PROXY`                                                   | `1` detrás del balanceador de la plataforma (ver abajo)                              |
-| `MAIL_PROVIDER`                                                 | `resend` (con `console` la API no arranca en producción)                             |
-| `RESEND_API_KEY`                                                | Llave de Resend con permiso de solo envío                                            |
-| `MAIL_FROM`                                                     | `Tempora <no-responder@<dominio>>`, con el dominio verificado en Resend              |
-| `MAIL_REPLY_TO`                                                 | Opcional: a dónde llegan las respuestas                                              |
-| `SMS_PROVIDER`                                                  | `twilio` (con `console` la API no arranca en producción)                             |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_AUTH_TOKEN` | API key de Twilio (mejor que el Auth Token de la cuenta)                             |
-| `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`                  | Remitente                                                                            |
-| `WHATSAPP_PROVIDER`                                             | `meta` cuando la cuenta y las plantillas estén aprobadas (ADR 0021); si no, `off`    |
-| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`             | Token del usuario del sistema de Meta e id del número                                |
-| `PUSH_PROVIDER`                                                 | `webpush` (con `console` la API no arranca en producción)                            |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`        | Llaves de `npx web-push generate-vapid-keys` (una vez) y `mailto:` de contacto       |
-| `PRIVACY_NOTICE_VERSION`                                        | La versión del aviso que revisó el abogado                                           |
-| `DB_POOL_MAX`, `AUTH_POOL_MAX`                                  | 10 y 5; que la suma no pase del límite de conexiones del plan de Postgres            |
+| Variable                                                        | Valor en producción                                                                     |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                      | `production` (ya viene en la imagen)                                                    |
+| `PORT`                                                          | La que pida la plataforma (3000 por omisión)                                            |
+| `DATABASE_URL`                                                  | Rol `tempora_app`                                                                       |
+| `DATABASE_URL_AUTH`                                             | Rol `tempora_auth`, con `options=-c%20search_path%3Dauth`                               |
+| `DATABASE_URL_OWNER`                                            | Rol `tempora_owner`. Solo para migrar: si la plataforma lo permite, solo en ese paso    |
+| `BETTER_AUTH_SECRET`                                            | `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones                          |
+| `BETTER_AUTH_URL`                                               | `https://api.<dominio>` (la API no arranca sin https)                                   |
+| `TRUSTED_ORIGINS`                                               | `https://app.<dominio>`                                                                 |
+| `COOKIE_DOMAIN`                                                 | `<dominio>` (frontend y API en subdominios del mismo dominio)                           |
+| `APP_URL`                                                       | `https://app.<dominio>` (enlaces de invitación)                                         |
+| `TRUST_PROXY`                                                   | `1` detrás del balanceador de la plataforma (ver abajo)                                 |
+| `MAIL_PROVIDER`                                                 | `resend` (con `console` la API no arranca en producción)                                |
+| `RESEND_API_KEY`                                                | Llave de Resend con permiso de solo envío                                               |
+| `MAIL_FROM`                                                     | `Tempora <no-responder@<dominio>>`, con el dominio verificado en Resend                 |
+| `MAIL_REPLY_TO`                                                 | Opcional: a dónde llegan las respuestas                                                 |
+| `SMS_PROVIDER`                                                  | `twilio` (con `console` la API no arranca en producción)                                |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_AUTH_TOKEN` | API key de Twilio (mejor que el Auth Token de la cuenta)                                |
+| `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID`                  | Remitente                                                                               |
+| `WHATSAPP_PROVIDER`                                             | `meta` cuando la cuenta y las plantillas estén aprobadas (ADR 0021); si no, `off`       |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`             | Token del usuario del sistema de Meta e id del número                                   |
+| `INVITATION_PHONE_CHANNEL`                                      | Opcional: `whatsapp` (por omisión) o `sms`, primer canal de las invitaciones (ADR 0024) |
+| `PUSH_PROVIDER`                                                 | `webpush` (con `console` la API no arranca en producción)                               |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`        | Llaves de `npx web-push generate-vapid-keys` (una vez) y `mailto:` de contacto          |
+| `PRIVACY_NOTICE_VERSION`                                        | La versión del aviso que revisó el abogado                                              |
+| `DB_POOL_MAX`, `AUTH_POOL_MAX`                                  | 10 y 5; que la suma no pase del límite de conexiones del plan de Postgres               |
 
 **Resend.** En Resend, agrega el dominio (mejor un subdominio para correo, p. ej.
 `correo.<dominio>`), pon en el DNS los registros SPF y DKIM que te da y espera a que diga

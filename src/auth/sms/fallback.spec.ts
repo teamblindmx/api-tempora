@@ -78,13 +78,32 @@ const setup = () => {
 };
 
 describe('routed (ADR 0021)', () => {
-  it('el código va primero por WhatsApp; la invitación, primero por SMS', async () => {
-    const a = setup();
-    await a.sender.send(TO, otp).catch(() => {});
-    expect(a.calls).toEqual(['whatsapp', 'twilio']);
-    const b = setup();
-    await b.sender.send(TO, invitation).catch(() => {});
-    expect(b.calls).toEqual(['twilio', 'whatsapp']);
+  it('el código, el de contraseña nueva y la invitación van primero por WhatsApp (ADR 0024)', async () => {
+    for (const message of [otp, invitation, { kind: 'password-reset', code: '111111' } as const]) {
+      const a = setup();
+      await a.sender.send(TO, message).catch(() => {});
+      expect(a.calls).toEqual(['whatsapp', 'twilio']);
+    }
+  });
+
+  it('la configuración puede mandar la invitación primero por SMS', async () => {
+    const calls: string[] = [];
+    const named = (name: string, channel: NamedSender['channel']): NamedSender => ({
+      name,
+      channel,
+      sender: {
+        async send() {
+          calls.push(name);
+          throw new Error('x');
+        },
+      },
+    });
+    const sender = routed([named('whatsapp', 'whatsapp'), named('twilio', 'sms')], () => {}, {
+      invitation: 'sms',
+    });
+    await sender.send(TO, invitation).catch(() => {});
+    await sender.send(TO, otp).catch(() => {});
+    expect(calls).toEqual(['twilio', 'whatsapp', 'whatsapp', 'twilio']);
   });
 
   it('el canal que se pide va primero', async () => {

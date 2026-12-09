@@ -53,8 +53,8 @@ const EnvSchema = z.object({
     z.string().regex(/^MG[0-9a-fA-F]{32}$/, 'debe ser MG seguido de 32 hex'),
   ),
   /**
-   * WhatsApp con la API Cloud de Meta (ADR 0021): "off" no lo usa; "meta" manda por WhatsApp los
-   * códigos de acceso (el SMS queda de respaldo) y, de respaldo, las invitaciones.
+   * WhatsApp con la API Cloud de Meta (ADR 0021 y 0024): "off" no lo usa; "meta" manda por WhatsApp
+   * los códigos de acceso, los de crear una contraseña nueva y las invitaciones, con el SMS de respaldo.
    */
   WHATSAPP_PROVIDER: z.enum(['off', 'meta']).default('off'),
   /** Token de un usuario del sistema de Meta con permiso whatsapp_business_messaging. */
@@ -65,7 +65,7 @@ const EnvSchema = z.object({
     .string()
     .regex(/^v\d+\.\d+$/, 'como v25.0')
     .default('v25.0'),
-  /** Plantilla de autenticación (botón "copiar código"). */
+  /** Plantilla de autenticación (botón "copiar código"): código de acceso y de contraseña nueva. */
   WHATSAPP_OTP_TEMPLATE: z
     .string()
     .regex(/^[a-z0-9_]{1,512}$/, 'minúsculas, números y guion bajo')
@@ -75,6 +75,11 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[a-z0-9_]{1,512}$/, 'minúsculas, números y guion bajo')
     .default('tempora_invitacion'),
+  /**
+   * Primer canal de las invitaciones al teléfono (ADR 0024). "whatsapp" (por omisión) cuesta menos;
+   * "sms" llega a cualquier número, tenga o no WhatsApp. El otro queda de respaldo.
+   */
+  INVITATION_PHONE_CHANNEL: z.enum(['whatsapp', 'sms']).default('whatsapp'),
   WHATSAPP_TEMPLATE_LANGUAGE: z
     .string()
     .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, 'como es_MX')
