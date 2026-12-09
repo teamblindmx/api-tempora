@@ -14,9 +14,12 @@ FROM base AS build
 COPY package.json package-lock.json .npmrc prisma.config.ts ./
 COPY prisma ./prisma
 # npm ci corre prisma generate (postinstall) y baja el motor de migraciones. El contrato de GestorGlobal
-# viene de GitHub Packages: el token llega como secreto de construcción y no queda en ninguna capa
-# (docker build --secret id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN ...).
-RUN --mount=type=secret,id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN npm ci --no-audit --no-fund
+# viene de GitHub Packages: el token llega como argumento de construcción
+# (docker build --build-arg NODE_AUTH_TOKEN=... ; en Railway, una variable del servicio con ese nombre).
+# Railway no acepta RUN --mount=type=secret en builds con Dockerfile, por eso es ARG. Solo vive en esta
+# etapa: la imagen final (runtime) no la hereda.
+ARG NODE_AUTH_TOKEN
+RUN npm ci --no-audit --no-fund
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
