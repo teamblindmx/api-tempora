@@ -10,6 +10,7 @@ import { BODY_LIMIT_BYTES, bodyLimit } from './common/body-limit.js';
 import { clientIpMiddleware } from './common/client-ip.js';
 import { notFoundHandler } from './common/problem.filter.js';
 import { corsMiddleware, trustedOrigins } from './common/cors.js';
+import { noGatewayStatus } from './common/no-gateway-status.js';
 import { requestIdMiddleware } from './common/request-id.js';
 import type { AppConfig } from './config/config.js';
 
@@ -34,6 +35,8 @@ export async function createApp(config: AppConfig, messaging: Messaging = {}) {
   express.set('trust proxy', config.TRUST_PROXY);
   // Identificador de petición: primero, para que lo lleven también las respuestas de CORS y de Better Auth.
   express.use(requestIdMiddleware);
+  // Nunca 502 ni 504: detrás de Cloudflare llegarían sin CORS (no-gateway-status.ts).
+  express.use(noGatewayStatus);
   // CORS con credenciales solo para los orígenes de confianza; va primero para contestar el preflight.
   express.use(corsMiddleware(trustedOrigins([...config.TRUSTED_ORIGINS, config.BETTER_AUTH_URL])));
   express.use(clientIpMiddleware);

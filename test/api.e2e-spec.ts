@@ -238,14 +238,32 @@ const invite = (scopeId: string, role: Parameters<Tenants['roleId']>[0], contact
 });
 
 describe('Quién otorga qué (escalada lateral)', () => {
-  it('el líder invita trabajadores a su sede por teléfono, y llega el SMS con el enlace', async () => {
+  it('el líder invita trabajadores a su sede por teléfono, y llega el SMS con negocio, sede y enlace', async () => {
     await as(t, x.leaderA1)
       .post(
         '/api/auth/axeda/invitation/create',
         invite(x.siteA1.id, 'worker', { phoneNumber: '+523311112222' }),
       )
       .expect(200);
-    expect(await waitFor(t.sms, '+523311112222')).toMatch(/http:\/\/localhost:5173\/invitacion\?token=/);
+    const text = await waitFor(t.sms, '+523311112222');
+    expect(text).toMatch(/http:\/\/localhost:5173\/invitacion\?token=/);
+    expect(text).toContain('Acme Industrial te invitó a registrar tu jornada (sede Guadalajara)');
+  });
+
+  it('si no se puede mandar la invitación responde 503 con su código y CORS, nunca 502 (Cloudflare lo taparía)', async () => {
+    const phone = '+523311119999';
+    t.failTo.add(phone);
+    try {
+      const r = await as(t, x.leaderA1).post(
+        '/api/auth/axeda/invitation/create',
+        invite(x.siteA1.id, 'worker', { phoneNumber: phone }),
+      );
+      expect(r.status).toBe(503);
+      expect(r.body.code).toBe('AXEDA_DELIVERY_FAILED');
+      expect(r.headers['access-control-allow-origin']).toBe(FRONTEND);
+    } finally {
+      t.failTo.delete(phone);
+    }
   });
 
   it('el líder NO puede invitar ni asignar a otro líder, ni a un administrador', async () => {
