@@ -121,6 +121,10 @@ describe('Alta de instancia', () => {
     // El propietario entra con su código: es la cuenta que se creó en el alta.
     owner = await signInByPhone(t, ownerPhone);
     expect(owner.userId).toBe(r.body.admin.externalId);
+    const named = await t.auth.pool.query<{ name: string }>(`SELECT name FROM "user" WHERE id = $1`, [
+      owner.userId,
+    ]);
+    expect(named.rows[0]!.name).toBe('Ana Pérez');
     const sub = await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
     expect(sub.body).toMatchObject({
       inPlatform: true,
@@ -650,5 +654,50 @@ describe('Métricas', () => {
     expect(one.body.valores.trabajadores_activos).toBeGreaterThanOrEqual(2);
     const day = await signed('GET', `/internal/gg/v1/metricas?fecha=2026-12-04`).expect(200);
     expect(day.body.instancias).toEqual([expect.objectContaining({ tenantId })]);
+  });
+});
+
+// Al final: crea más instancias, y las métricas de arriba cuentan las del día.
+describe('Alta de instancia con un teléfono que ya tenía cuenta', () => {
+  it('si el teléfono ya tenía cuenta (entró antes con su código), le pone el nombre del alta', async () => {
+    const phone = '+523300000077';
+    // Como la deja Better Auth al entrar con el código por primera vez: el nombre es el número.
+    const ctx = await t.auth.auth.$context;
+    const created = await ctx.internalAdapter.createUser(
+      {
+        email: `${phone.slice(1)}@phone.invalid`,
+        name: phone,
+        emailVerified: false,
+      },
+      { method: 'admin' },
+    );
+    await t.auth.pool.query(
+      `UPDATE "user" SET "phoneNumber" = $2, "phoneNumberVerified" = true WHERE id = $1`,
+      [created.id, phone],
+    );
+    const before = { userId: created.id };
+    const nameOf = async () =>
+      (await t.auth.pool.query<{ name: string }>(`SELECT name FROM "user" WHERE id = $1`, [before.userId]))
+        .rows[0]!.name;
+    expect(await nameOf()).toBe(phone);
+    const r = await signed('POST', '/internal/gg/v1/instancias', {
+      tenantId: nuevoTenantId(),
+      nombre: 'Taller Rosa',
+      slug: `rosa-${Date.now()}`,
+      admin: { nombre: 'Rosa Pérez', telefono: phone },
+      derechos: derechosDePrueba(),
+    }).expect(201);
+    expect(r.body.admin.externalId).toBe(before.userId);
+    expect(await nameOf()).toBe('Rosa Pérez');
+
+    // Un nombre que la persona ya tenía no se pisa.
+    await signed('POST', '/internal/gg/v1/instancias', {
+      tenantId: nuevoTenantId(),
+      nombre: 'Taller Rosa 2',
+      slug: `rosa2-${Date.now()}`,
+      admin: { nombre: 'Otro Nombre', telefono: phone },
+      derechos: derechosDePrueba(),
+    }).expect(201);
+    expect(await nameOf()).toBe('Rosa Pérez');
   });
 });

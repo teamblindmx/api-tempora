@@ -14,6 +14,7 @@ import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
 import { businessDetailsProblems } from './business-details.js';
 import { confirmEmailOnLink, emailChangeRule } from './email-change.js';
+import { passwordPlugin } from './password-plugin.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
 import type { Mailer, PhoneChannel, PhoneSender } from './messaging.js';
@@ -145,6 +146,8 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
         // número verificado (Better Auth no manda nada si no). Mismo tope por número que el acceso.
         sendPasswordResetOTP: passwordResetSender(phone),
       }),
+      // Crear la contraseña desde Mi cuenta (ADR 0026).
+      passwordPlugin(),
     ],
     // Recuperar la contraseña: el enlace de Better Auth lleva a `redirectTo` (una pantalla del frontend
     // de confianza) con ?token=. Better Auth no revela si el correo existe y revoca las sesiones al

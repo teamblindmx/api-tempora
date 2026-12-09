@@ -404,13 +404,24 @@ export class PlatformService {
     return rows;
   }
 
-  /** La cuenta con ese teléfono, o una nueva sin verificar (la verifica al entrar con su código). */
+  /**
+   * La cuenta con ese teléfono, o una nueva sin verificar (la verifica al entrar con su código). Si la
+   * cuenta ya existía porque la persona entró antes con su código, su nombre es el número (Better Auth
+   * lo pone así al crearla): se cambia por el nombre del alta. Un nombre que la persona ya tenía se respeta.
+   */
   private async userForPhone(phone: string, name: string): Promise<string> {
     const { rows } = await this.auth.pool.query<{ id: string }>(
       `SELECT id FROM "user" WHERE "phoneNumber" = $1`,
       [phone],
     );
-    if (rows[0]) return rows[0].id;
+    if (rows[0]) {
+      await this.auth.pool.query(
+        `UPDATE "user" SET name = $2, "updatedAt" = now()
+          WHERE id = $1 AND (btrim(name) = '' OR name = "phoneNumber")`,
+        [rows[0].id, name],
+      );
+      return rows[0].id;
+    }
     const ctx = await this.auth.auth.$context;
     const user = await ctx.internalAdapter.createUser(
       { email: phoneEmail(phone), name, emailVerified: false },
