@@ -36,20 +36,31 @@ export async function sendWithFallback(
 }
 
 /**
- * Canal principal según el tipo de mensaje (ADR 0021):
- * - El código de acceso va primero por WhatsApp (es lo que más se manda y ahí cuesta menos) y el SMS
- *   queda de respaldo.
- * - La invitación va primero por SMS: llega a cualquier número, tenga o no WhatsApp, y se manda una
- *   sola vez por persona.
+ * Canal principal según el tipo de mensaje (ADR 0021, cambiado en ADR 0024): todo va primero por
+ * WhatsApp (cuesta menos que un SMS y es lo que la gente usa) y el SMS queda de respaldo si Meta lo
+ * rechaza. Si Meta lo acepta pero no llega (p. ej. el número no tiene WhatsApp), la persona pide el
+ * código otra vez con `?channel=sms`, y a la invitación se le pide al administrador reenviarla.
  */
-export const PRIMARY: Record<PhoneMessage['kind'], PhoneChannel> = { otp: 'whatsapp', invitation: 'sms' };
+export const PRIMARY: Record<PhoneMessage['kind'], PhoneChannel> = {
+  otp: 'whatsapp',
+  'password-reset': 'whatsapp',
+  invitation: 'whatsapp',
+};
 
-/** Ordena los canales: primero el preferido (o el principal del tipo de mensaje), luego los demás. */
-export function routed(channels: readonly NamedSender[], log?: (msg: string) => void): PhoneSender {
+/**
+ * Ordena los canales: primero el preferido (o el principal del tipo de mensaje, que `primary` puede
+ * cambiar), luego los demás.
+ */
+export function routed(
+  channels: readonly NamedSender[],
+  log?: (msg: string) => void,
+  primary: Partial<Record<PhoneMessage['kind'], PhoneChannel>> = {},
+): PhoneSender {
   if (channels.length === 0) throw new Error('routed: hace falta al menos un canal');
+  const order = { ...PRIMARY, ...primary };
   return {
     send(to, message, prefer) {
-      const first = prefer ?? PRIMARY[message.kind];
+      const first = prefer ?? order[message.kind];
       const ordered = [
         ...channels.filter((c) => c.channel === first),
         ...channels.filter((c) => c.channel !== first),

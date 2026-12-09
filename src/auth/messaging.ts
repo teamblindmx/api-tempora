@@ -20,7 +20,11 @@ export interface SmsSender {
  * Lo que la API manda al teléfono. Es un mensaje con tipo y no un texto porque WhatsApp solo deja
  * iniciar conversaciones con plantillas aprobadas por Meta: cada tipo es una plantilla.
  */
-export type PhoneMessage = { kind: 'otp'; code: string } | { kind: 'invitation'; url: string };
+export type PhoneMessage =
+  | { kind: 'otp'; code: string }
+  /** Código para crear una contraseña nueva desde el teléfono (`/phone-number/request-password-reset`). */
+  | { kind: 'password-reset'; code: string }
+  | { kind: 'invitation'; url: string };
 
 export type PhoneChannel = 'whatsapp' | 'sms';
 
@@ -52,12 +56,18 @@ export const consoleSms: SmsSender = {
 
 export const smsText = {
   otp: (code: string) => `Tempora: tu código es ${code}. Vence en 5 minutos. No lo compartas.`,
+  passwordReset: (code: string) =>
+    `Tempora: tu código para crear una contraseña nueva es ${code}. Vence en 5 minutos. Si no lo pediste, ignóralo.`,
   invitation: (url: string) => `Tempora: te invitaron a registrar tu jornada. Entra aquí: ${url}`,
 };
 
 /** El texto de un mensaje, para los canales de solo texto (SMS y la consola). */
 export const phoneText = (m: PhoneMessage): string =>
-  m.kind === 'otp' ? smsText.otp(m.code) : smsText.invitation(m.url);
+  m.kind === 'invitation'
+    ? smsText.invitation(m.url)
+    : m.kind === 'password-reset'
+      ? smsText.passwordReset(m.code)
+      : smsText.otp(m.code);
 
 /** Un canal de texto como canal de mensajes: manda el texto de cada mensaje. */
 export const textChannel = (sms: SmsSender): PhoneSender => ({

@@ -56,4 +56,22 @@ describe('phoneFromConfig', () => {
     expect(urls[0]).toBe('https://graph.facebook.com/v25.0/123456789012345/messages');
     expect(urls[1]).toContain('api.twilio.com');
   });
+
+  it('la invitación va primero por WhatsApp; con INVITATION_PHONE_CHANNEL=sms, primero por SMS', async () => {
+    const f = vi.fn<typeof fetch>(async (url) =>
+      (url as string).includes('graph.facebook.com')
+        ? new Response('{}', { status: 200 })
+        : new Response('{}', { status: 201 }),
+    );
+    vi.stubGlobal('fetch', f);
+    const invitation = { kind: 'invitation', url: 'https://app.tempora.mx/invitacion?token=abc' } as const;
+    await phoneFromConfig(loadConfig({ ...base, ...twilio, ...whatsapp })).send('+525512345678', invitation);
+    await phoneFromConfig(
+      loadConfig({ ...base, ...twilio, ...whatsapp, INVITATION_PHONE_CHANNEL: 'sms' }),
+    ).send('+525512345678', invitation);
+    const urls = f.mock.calls.map((c) => c[0] as string);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain('graph.facebook.com');
+    expect(urls[1]).toContain('api.twilio.com');
+  });
 });

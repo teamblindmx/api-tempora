@@ -48,6 +48,31 @@ export function requestedChannel(ctx: unknown): PhoneChannel | undefined {
   return value === 'sms' || value === 'whatsapp' ? value : undefined;
 }
 
+/**
+ * El envío del código para crear una contraseña nueva. Cuenta en el mismo tope por número que el código
+ * de acceso (el de `securePhoneNumberOptions`) y nunca falla hacia el cliente: Better Auth solo lo llama
+ * si la cuenta existe, así que un 429 o un 500 aquí revelaría quién tiene cuenta. Lo que falla se
+ * registra, sin el código ni el número.
+ */
+export function passwordResetSender(phone: PhoneSender, log: (msg: string) => void = (m) => console.warn(m)) {
+  const throttled = securePhoneNumberOptions({
+    sendOTP: ({ phoneNumber: to, code }, ctx) =>
+      phone.send(to, { kind: 'password-reset', code }, requestedChannel(ctx)),
+  });
+  return async (
+    data: { phoneNumber: string; code: string },
+    ctx?: Parameters<typeof throttled.sendOTP>[1],
+  ) => {
+    try {
+      await throttled.sendOTP(data, ctx);
+    } catch (err) {
+      log(
+        `[mensajes] no se mandó el código de contraseña nueva: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+}
+
 /** Rutas de Axeda que otorgan o quitan roles: pasan antes por GRANT_POLICY. */
 const GRANT_ROUTES = {
   '/axeda/assignment/create': 'axeda:assignment:manage',
@@ -109,12 +134,15 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     plugins: [
       axedaPlugin,
       // Acceso por teléfono (código por WhatsApp o SMS, ADR 0021). Registro e inicio de sesión en un paso.
-      phoneNumber(
-        securePhoneNumberOptions({
+      phoneNumber({
+        ...securePhoneNumberOptions({
           sendOTP: ({ phoneNumber: to, code }, ctx) =>
             phone.send(to, { kind: 'otp', code }, requestedChannel(ctx)),
         }),
-      ),
+        // Crear una contraseña nueva con un código al teléfono (ADR 0024): solo para quien ya tiene su
+        // número verificado (Better Auth no manda nada si no). Mismo tope por número que el acceso.
+        sendPasswordResetOTP: passwordResetSender(phone),
+      }),
     ],
     // Recuperar la contraseña: el enlace de Better Auth lleva a `redirectTo` (una pantalla del frontend
     // de confianza) con ?token=. Better Auth no revela si el correo existe y revoca las sesiones al

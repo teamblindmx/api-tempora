@@ -38,6 +38,20 @@ describe('metaWhatsApp', () => {
     });
   });
 
+  it('el código de contraseña nueva usa la misma plantilla de autenticación', async () => {
+    const f = fakeFetch(200);
+    await metaWhatsApp({ ...options, fetch: f }).send('+525512345678', {
+      kind: 'password-reset',
+      code: '246810',
+    });
+    const body = JSON.parse(f.mock.calls[0]![1]?.body as string);
+    expect(body.template.name).toBe('tempora_codigo');
+    expect(body.template.components).toEqual([
+      { type: 'body', parameters: [{ type: 'text', text: '246810' }] },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: '246810' }] },
+    ]);
+  });
+
   it('la invitación solo lleva el token, para el botón de enlace de la plantilla', async () => {
     const f = fakeFetch(200);
     await metaWhatsApp({ ...options, fetch: f }).send('+525512345678', {

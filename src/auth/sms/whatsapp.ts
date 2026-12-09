@@ -8,7 +8,10 @@ export interface WhatsAppOptions {
   phoneNumberId: string;
   /** Versión de la Graph API, p. ej. "v25.0". */
   apiVersion: string;
-  /** Plantilla de autenticación con botón "copiar código" (categoría AUTHENTICATION). */
+  /**
+   * Plantilla de autenticación con botón "copiar código" (categoría AUTHENTICATION). Sirve para el código
+   * de acceso y para el de crear una contraseña nueva: Meta fija el texto de estas plantillas.
+   */
   otpTemplate: string;
   /**
    * Plantilla de utilidad con un botón de enlace dinámico cuya URL base termina en "token=": el
@@ -54,7 +57,7 @@ export function metaWhatsApp(options: WhatsAppOptions): PhoneSender {
     async send(to, message) {
       let name: string;
       let components: Component[];
-      if (message.kind === 'otp') {
+      if (message.kind === 'otp' || message.kind === 'password-reset') {
         // El botón "copiar código" de una plantilla de autenticación lleva el código otra vez.
         name = options.otpTemplate;
         components = [
