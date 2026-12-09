@@ -24,7 +24,8 @@ export type PhoneMessage =
   | { kind: 'otp'; code: string }
   /** Código para crear una contraseña nueva desde el teléfono (`/phone-number/request-password-reset`). */
   | { kind: 'password-reset'; code: string }
-  | { kind: 'invitation'; url: string };
+  /** `business` y `place` (ver invitation-place.ts) van en el texto: dicen quién invita y a dónde. */
+  | { kind: 'invitation'; url: string; business: string; place: string };
 
 export type PhoneChannel = 'whatsapp' | 'sms';
 
@@ -58,13 +59,14 @@ export const smsText = {
   otp: (code: string) => `Tempora: tu código es ${code}. Vence en 5 minutos. No lo compartas.`,
   passwordReset: (code: string) =>
     `Tempora: tu código para crear una contraseña nueva es ${code}. Vence en 5 minutos. Si no lo pediste, ignóralo.`,
-  invitation: (url: string) => `Tempora: te invitaron a registrar tu jornada. Entra aquí: ${url}`,
+  invitation: (url: string, business: string, place: string) =>
+    `Tempora: ${business} te invitó a registrar tu jornada (${place}). Acepta aquí: ${url}`,
 };
 
 /** El texto de un mensaje, para los canales de solo texto (SMS y la consola). */
 export const phoneText = (m: PhoneMessage): string =>
   m.kind === 'invitation'
-    ? smsText.invitation(m.url)
+    ? smsText.invitation(m.url, m.business, m.place)
     : m.kind === 'password-reset'
       ? smsText.passwordReset(m.code)
       : smsText.otp(m.code);

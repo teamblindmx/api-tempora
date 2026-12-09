@@ -52,15 +52,24 @@ describe('metaWhatsApp', () => {
     ]);
   });
 
-  it('la invitación solo lleva el token, para el botón de enlace de la plantilla', async () => {
+  it('la invitación lleva quién invita y a dónde en el cuerpo, y solo el token en el botón', async () => {
     const f = fakeFetch(200);
     await metaWhatsApp({ ...options, fetch: f }).send('+525512345678', {
       kind: 'invitation',
       url: 'https://app.tempora.mx/invitacion?token=abc%2B1',
+      business: 'Constructora Norte',
+      place: 'sede Guadalajara',
     });
     const body = JSON.parse(f.mock.calls[0]![1]?.body as string);
     expect(body.template.name).toBe('tempora_invitacion');
     expect(body.template.components).toEqual([
+      {
+        type: 'body',
+        parameters: [
+          { type: 'text', text: 'Constructora Norte' },
+          { type: 'text', text: 'sede Guadalajara' },
+        ],
+      },
       { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'abc+1' }] },
     ]);
   });

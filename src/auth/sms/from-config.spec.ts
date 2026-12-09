@@ -64,7 +64,7 @@ describe('phoneFromConfig', () => {
         : new Response('{}', { status: 201 }),
     );
     vi.stubGlobal('fetch', f);
-    const invitation = { kind: 'invitation', url: 'https://app.tempora.mx/invitacion?token=abc' } as const;
+    const invitation = { kind: 'invitation', url: 'https://app.tempora.mx/invitacion?token=abc', business: 'Acme', place: 'sede Guadalajara' } as const;
     await phoneFromConfig(loadConfig({ ...base, ...twilio, ...whatsapp })).send('+525512345678', invitation);
     await phoneFromConfig(
       loadConfig({ ...base, ...twilio, ...whatsapp, INVITATION_PHONE_CHANNEL: 'sms' }),
