@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $B = 'http://localhost:3000'
-$H = @{ Origin = 'http://localhost:5173' }
+$H = @{ Origin = 'http://localhost:5175' }
 
 function Call($method, $path, $session, $body) {
   $p = @{ Method = $method; Uri = "$B$path"; Headers = $H; WebSession = $session }

@@ -23,7 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $B = 'http://localhost:3000'
-$H = @{ Origin = 'http://localhost:5173' }   # sin Origin de confianza, las escrituras con cookie dan 403
+$H = @{ Origin = 'http://localhost:5175' }   # sin Origin de confianza, las escrituras con cookie dan 403
 
 function Call($method, $path, $session, $body, $headers = @{}) {
   $p = @{ Method = $method; Uri = "$B$path"; Headers = ($H + $headers); WebSession = $session }
