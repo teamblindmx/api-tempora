@@ -14,6 +14,7 @@ import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
 import { businessDetailsProblems } from './business-details.js';
 import { confirmEmailOnLink, emailChangeRule } from './email-change.js';
+import { invitationPlace } from './invitation-place.js';
 import { passwordPlugin } from './password-plugin.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
@@ -104,10 +105,12 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     invitationDelivery: {
       // La URL base sale de la configuración, nunca de la cabecera Host.
       acceptUrl: (token) => `${appUrl(config)}/invitacion?token=${encodeURIComponent(token)}`,
-      send: (m) =>
-        m.channel === 'phone' && m.phoneNumber
-          ? phone.send(m.phoneNumber, { kind: 'invitation', url: m.link })
-          : mailer.sendInvitationEmail(m.email, m.link),
+      send: async (m) => {
+        if (m.channel !== 'phone' || !m.phoneNumber) return mailer.sendInvitationEmail(m.email, m.link);
+        // Quién invita y a dónde, para que la persona reconozca la invitación (ADR 0027).
+        const { business, place } = await invitationPlace(pool, m.scope);
+        return phone.send(m.phoneNumber, { kind: 'invitation', url: m.link, business, place });
+      },
     },
   });
   const preset = secureAuthOptions({

@@ -499,7 +499,7 @@ describe('Mi suscripción (contrato v1.1 a v1.5)', () => {
     sim.responderAccion = () => ({ estado: 503, codigo: 'Http503', mensaje: 'Caída.' });
     const down = await as(t, owner).post(sub('/actions'), { action: 'resume' });
     // Un 5xx nunca muestra su código ni su texto (problem.ts): el frontend solo ve que falló.
-    expect(down.status).toBe(502);
+    expect(down.status).toBe(503); // la API responde 502 y noGatewayStatus lo deja en 503
     expect(down.body.code).toBe('TEMPORA_INTERNAL');
     sim.responderAccion = undefined;
   });

@@ -14,8 +14,8 @@ export interface WhatsAppOptions {
    */
   otpTemplate: string;
   /**
-   * Plantilla de utilidad con un botón de enlace dinámico cuya URL base termina en "token=": el
-   * mensaje solo manda el token (ADR 0021).
+   * Plantilla de utilidad con dos variables en el cuerpo ({{1}} negocio, {{2}} lugar) y un botón de enlace
+   * dinámico cuya URL base termina en "token=": el botón solo lleva el token (ADR 0021 y 0027).
    */
   invitationTemplate: string;
   /** Idioma de las plantillas, p. ej. "es_MX". */
@@ -66,7 +66,9 @@ export function metaWhatsApp(options: WhatsAppOptions): PhoneSender {
         ];
       } else {
         name = options.invitationTemplate;
+        // Cuerpo: {{1}} quién invita y {{2}} a dónde. Botón: solo el token (la URL base está en la plantilla).
         components = [
+          { type: 'body', parameters: [text(message.business), text(message.place)] },
           { type: 'button', sub_type: 'url', index: '0', parameters: [text(invitationToken(message.url))] },
         ];
       }

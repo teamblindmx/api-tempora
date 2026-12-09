@@ -58,6 +58,8 @@ export interface TestApp {
   openapi: Record<string, unknown>;
   /** Último correo (verificación o invitación) por destinatario: el enlace. */
   outbox: Map<string, string>;
+  /** Destinatarios (correo o teléfono) a los que el envío falla, como si el proveedor lo rechazara. */
+  failTo: Set<string>;
   /** Último mensaje al teléfono por número, como texto. */
   sms: Map<string, string>;
   /** Canal que se pidió para el último mensaje de cada número (`?channel=`), si se pidió. */
@@ -78,6 +80,7 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
   await owner.connect();
   await owner.query('DELETE FROM auth."rateLimit"').finally(() => owner.end());
   const outbox = new Map<string, string>();
+  const failTo = new Set<string>();
   const sms = new Map<string, string>();
   const smsChannel = new Map<string, string | undefined>();
   const pushes: TestApp['pushes'] = [];
@@ -88,6 +91,7 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
         outbox.set(to, url);
       },
       async sendInvitationEmail(to, url) {
+        if (failTo.has(to)) throw new Error('proveedor de correo caído');
         outbox.set(to, url);
       },
       async sendPasswordResetEmail(to, url) {
@@ -96,6 +100,7 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
     },
     phone: {
       async send(to, message, prefer) {
+        if (failTo.has(to)) throw new Error('proveedor de mensajes caído');
         sms.set(to, phoneText(message));
         smsChannel.set(to, prefer);
       },
@@ -116,6 +121,7 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
     auth,
     openapi: openapi as never,
     outbox,
+    failTo,
     sms,
     smsChannel,
     pushes,
