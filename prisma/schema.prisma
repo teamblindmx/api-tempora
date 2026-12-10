@@ -374,10 +374,11 @@ model Notice {
   companyId          String    @map("company_id")
   siteId             String    @map("site_id")
   /// "attendance-review", "justification", "overtime-limit" (ADR 0018), "justification-dispute",
-  /// "site-change" o "acting-leader" (ADR 0019), "record-disagreement" (ADR 0030).
+  /// "site-change" o "acting-leader" (ADR 0019), "record-disagreement" (ADR 0030) y los de Recursos
+  /// Humanos y el administrador (ADR 0031; ver src/modules/push/notice-audience.ts).
   kind               String
-  /// El trabajador del que trata el aviso.
-  userId             String    @map("user_id")
+  /// El trabajador del que trata el aviso. Null en un aviso de la sede o de la compañía (ADR 0031).
+  userId             String?   @map("user_id")
   /// Día de la jornada; en "overtime-limit", el primer día de la semana de nómina.
   workDate           DateTime  @map("work_date") @db.Date
   attendanceRecordId String?   @map("attendance_record_id") @db.Uuid
@@ -392,6 +393,8 @@ model Notice {
   /// base al crear el aviso (los de antes de la migración quedaron en null) y el tope de horas extra al
   /// subir de nivel.
   pushPendingSince   DateTime? @default(now()) @map("push_pending_since") @db.Timestamptz(3)
+  /// Clave de un aviso de la revisión periódica (ADR 0031): no se repite en la compañía.
+  dedupeKey          String?   @map("dedupe_key")
 
   site          Site              @relation(fields: [siteId, companyId], references: [id, companyId])
   record        AttendanceRecord? @relation(fields: [attendanceRecordId, companyId], references: [id, companyId])

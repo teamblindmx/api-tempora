@@ -5,6 +5,13 @@ import type { TransactionClient } from '../../database/prisma-client.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import {
+  type Audience,
+  kindsFor,
+  NOTICE_KINDS,
+  NoticeAudience,
+  audiencesOfUser,
+} from '../push/notice-audience.js';
 import { PushDispatcher } from '../push/push.service.js';
 import { fail, fromDate, type RecordRow, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS, type NoticeSchema } from './attendance.schemas.js';
@@ -23,18 +30,9 @@ const MAX_ITEMS = 200;
 
 const unknownPerson = (userId: string): Person => ({ userId, name: '', phoneNumber: null, email: null });
 
-const KINDS: readonly Notice['kind'][] = [
-  'attendance-review',
-  'justification',
-  'overtime-limit',
-  'justification-dispute',
-  'site-change',
-  'acting-leader',
-  'record-disagreement',
-];
-const asKind = (k: string): Notice['kind'] => KINDS.find((x) => x === k) ?? 'attendance-review';
+const asKind = (k: string): Notice['kind'] => NOTICE_KINDS.find((x) => x === k) ?? 'attendance-review';
 
-const toDto = (n: NoticeRow, person: Person): Notice => ({
+const toDto = (n: NoticeRow, person: Person | null): Notice => ({
   id: n.id,
   siteId: n.siteId,
   kind: asKind(n.kind),
@@ -69,6 +67,7 @@ export class NoticeService {
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
     private readonly push: PushDispatcher,
+    private readonly audience: NoticeAudience,
   ) {}
 
   /**
@@ -256,16 +255,34 @@ export class NoticeService {
     return { siteId, actorId };
   }
 
-  /** Avisos de la sede: los pendientes, o también los atendidos del último mes. */
+  /**
+   * Los tipos de aviso que ve quien pregunta en la sede, según su rol (ADR 0031): el líder y su
+   * encargado los del día a día, Recursos Humanos los suyos y el administrador los suyos. Quien no está
+   * en ninguno de esos grupos (p. ej. un rol hecho a la medida) los ve todos.
+   */
+  private async visibleKinds(siteId: string, actorId: string): Promise<string[]> {
+    const a = await this.audience.forSite(siteId, this.clock.now());
+    const mine = a ? audiencesOfUser(a, actorId) : new Set<Audience>();
+    return mine.size === 0 ? [...NOTICE_KINDS] : kindsFor(mine);
+  }
+
+  private async personsOf(rows: readonly NoticeRow[]) {
+    const people = await this.people.people(rows.flatMap((n) => (n.userId ? [n.userId] : [])));
+    return (n: NoticeRow) => (n.userId ? (people.get(n.userId) ?? unknownPerson(n.userId)) : null);
+  }
+
+  /** Avisos de la sede que le tocan a quien pregunta: los pendientes, o también los atendidos del último mes. */
   async list(status: 'open' | 'all') {
-    const { siteId } = this.context();
+    const { siteId, actorId } = this.context();
     const since = new Date(this.clock.now().getTime() - HISTORY_DAYS * DAY);
+    const kinds = await this.visibleKinds(siteId, actorId);
     const { rows, open } = await this.db.run(async (tx, companyId) => {
       const [found, pending] = await Promise.all([
         tx.notice.findMany({
           where: {
             companyId,
             siteId,
+            kind: { in: kinds },
             ...(status === 'open'
               ? { readAt: null }
               : { OR: [{ readAt: null }, { updatedAt: { gte: since } }] }),
@@ -273,12 +290,12 @@ export class NoticeService {
           orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
           take: MAX_ITEMS,
         }),
-        tx.notice.count({ where: { companyId, siteId, readAt: null } }),
+        tx.notice.count({ where: { companyId, siteId, kind: { in: kinds }, readAt: null } }),
       ]);
       return { rows: found, open: pending };
     });
-    const people = await this.people.people(rows.map((n) => n.userId));
-    return { open, items: rows.map((n) => toDto(n, people.get(n.userId) ?? unknownPerson(n.userId))) };
+    const personOf = await this.personsOf(rows);
+    return { open, items: rows.map((n) => toDto(n, personOf(n))) };
   }
 
   /**
@@ -288,8 +305,9 @@ export class NoticeService {
   async markRead(id: string) {
     const { siteId, actorId } = this.context();
     const now = this.clock.now();
+    const kinds = await this.visibleKinds(siteId, actorId);
     const n = await this.db.run(async (tx, companyId) => {
-      const row = await tx.notice.findFirst({ where: { id, companyId, siteId } });
+      const row = await tx.notice.findFirst({ where: { id, companyId, siteId, kind: { in: kinds } } });
       if (!row) fail(HttpStatus.NOT_FOUND, ATTENDANCE_ERRORS.noticeNotFound, 'No existe ese aviso');
       if (row.readAt) return row;
       const data = { readAt: now, readBy: actorId };
@@ -303,7 +321,6 @@ export class NoticeService {
       });
       return { ...row, ...data };
     });
-    const people = await this.people.people([n.userId]);
-    return toDto(n, people.get(n.userId) ?? unknownPerson(n.userId));
+    return toDto(n, (await this.personsOf([n]))(n));
   }
 }

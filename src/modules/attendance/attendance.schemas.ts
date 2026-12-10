@@ -1,4 +1,5 @@
 import { createZodDto } from 'nestjs-zod';
+import { NOTICE_KINDS } from '../push/notice-audience.js';
 import { z } from 'zod';
 import { DAILY_CODE_DEFAULT_TTL, DAILY_CODE_MAX_TTL, DAILY_CODE_MIN_TTL } from './rules/marking.js';
 import { MONTH } from './rules/panel.js';
@@ -728,18 +729,14 @@ export const NoticeSchema = z.object({
    * overtime-limit: alguien se acerca o llegó al tope de horas extra dobles de la semana (ADR 0018);
    * justification-dispute: un trabajador llevó una justificación a RH; site-change: alguien llegó o se
    * fue de la sede; acting-leader: se designó o revocó un encargado (ADR 0019); record-disagreement: un
-   * trabajador no está de acuerdo con su constancia (ADR 0030).
+   * trabajador no está de acuerdo con su constancia (ADR 0030). Los de Recursos Humanos y del
+   * administrador los genera una revisión periódica (ADR 0031): absence-streak, payroll-close,
+   * pending-consent, stale-invitation, site-without-leader, no-daily-code, daily-summary,
+   * unusual-corrections, repeated-far-marks y plan-limit. Cada quien ve solo los de su rol.
    */
-  kind: z.enum([
-    'attendance-review',
-    'justification',
-    'overtime-limit',
-    'justification-dispute',
-    'site-change',
-    'acting-leader',
-    'record-disagreement',
-  ]),
-  person: PersonSchema,
+  kind: z.enum(NOTICE_KINDS),
+  /** De quién trata. Null en un aviso de la sede o de la compañía (ADR 0031). */
+  person: PersonSchema.nullable(),
   workDate: z.string(),
   attendanceRecordId: z.string().nullable(),
   justificationId: z.string().nullable(),
@@ -749,6 +746,14 @@ export const NoticeSchema = z.object({
    * semana de nómina y attendanceRecordId la jornada que lo causó. En site-change: ["in" u "out",
    * sede de origen, sede de destino]; en acting-leader: ["designated" o "revoked", hasta cuándo]; en
    * record-disagreement (ADR 0030): [folio, desde, hasta, comentario] y workDate es el primer día.
+   * ADR 0031 (workDate entre paréntesis): absence-streak [días seguidos, último día] (el primer día);
+   * payroll-close [jornadas por revisar, último día de la semana] (inicio de la semana de nómina);
+   * pending-consent [sin aviso de privacidad, sin acuerdo del registro] (inicio de la semana);
+   * stale-invitation [invitaciones sin aceptar] (inicio de la semana); site-without-leader [] (inicio de
+   * la semana); no-daily-code [hora de entrada] (el día); daily-summary [faltas, por revisar] (el día);
+   * unusual-corrections [marcajes manuales, correcciones] (inicio de la semana); repeated-far-marks
+   * [veces] (inicio de la semana); plan-limit ["workers" o "sites", "near" o "reached", en uso, límite]
+   * (primer día del mes).
    */
   detail: z.array(z.string()),
   createdAt: z.iso.datetime(),
