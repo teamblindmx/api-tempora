@@ -378,10 +378,20 @@ export class CalendarDto extends createZodDto(
       z.object({
         date: z.string(),
         /**
-         * no-record: día laborable pasado sin jornada (falta, salvo que no estuviera dado de alta aún);
-         * day-off: descanso o festivo sin jornada; future: aún no llega.
+         * no-record: día laborable pasado sin jornada (falta);
+         * day-off: descanso o festivo sin jornada; not-started: antes de que la persona entrara a la sede
+         * (no es falta); future: aún no llega.
          */
-        status: z.enum(['open', 'pending-exit', 'closed', 'commission', 'no-record', 'day-off', 'future']),
+        status: z.enum([
+          'open',
+          'pending-exit',
+          'closed',
+          'commission',
+          'no-record',
+          'day-off',
+          'not-started',
+          'future',
+        ]),
         ...DayInfoSchema.shape,
         record: AttendanceRecordSchema.nullable(),
         /** Comisión vigente del día (regla 11). Con status "commission", cuenta como día trabajado. */

@@ -11,6 +11,7 @@ import {
   type TestUser,
   waitFor,
 } from './helpers.js';
+import type { RoleKey } from '../src/auth/permissions.js';
 
 let t: TestApp;
 let x: Tenants;
@@ -38,7 +39,7 @@ const signUp = (body: object) =>
     .send(body);
 const tokenIn = (text: string) => new URL(/(http\S+)/.exec(text)![1]!).searchParams.get('token')!;
 
-async function invite(by: TestUser, contact: object, role = 'worker') {
+async function invite(by: TestUser, contact: object, role: RoleKey = 'worker') {
   await as(t, by)
     .post('/api/auth/axeda/invitation/create', {
       ...contact,

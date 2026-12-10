@@ -83,6 +83,12 @@ describe('calendario', () => {
     expect(calendarStatus('2026-12-11', '2026-12-10', null, true)).toBe('commission');
     expect(calendarStatus('2026-12-01', '2026-12-10', 'closed', true)).toBe('closed');
   });
+  it('antes de que la persona entrara a la sede no hay falta: "not-started"', () => {
+    expect(calendarStatus('2026-12-09', '2026-12-10', null, false, '2026-12-10')).toBe('not-started');
+    expect(calendarStatus('2026-12-10', '2026-12-10', null, false, '2026-12-10')).toBe('no-record');
+    expect(calendarStatus('2026-12-09', '2026-12-10', 'closed', false, '2026-12-10')).toBe('closed');
+    expect(calendarStatus('2026-12-09', '2026-12-10', null, true, '2026-12-10')).toBe('commission');
+  });
 });
 
 describe('daysInRange', () => {
