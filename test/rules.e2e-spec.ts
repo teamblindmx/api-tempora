@@ -7,6 +7,7 @@ import { Clock } from '../src/common/clock.js';
 import {
   acceptPrivacy,
   as,
+  backdateAssignments,
   createTenants,
   createUser,
   PRIVACY_VERSION,
@@ -119,6 +120,18 @@ beforeAll(async () => {
   await assign(encargado, 'acting-leader', x.siteA1.id);
   await assign(workerB1, 'worker', x.siteB1.id);
   await assign(doble, 'worker', x.siteB1.id);
+  await backdateAssignments([
+    x.workerA1,
+    x.leaderA1,
+    ana,
+    beto,
+    carla,
+    dani,
+    encargado,
+    workerB1,
+    doble,
+    nuevo,
+  ]);
 
   await as(t, x.adminA).put(`/api/v1/sites/${x.siteA1.id}`, A1).expect(200);
   await as(t, x.adminA).put(`/api/v1/sites/${x.siteA2.id}`, SITE).expect(200);

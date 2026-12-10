@@ -87,6 +87,27 @@ export class PeopleDirectory {
     return rows;
   }
 
+  /**
+   * Desde cuándo la persona está en la sede: la asignación más antigua que tiene ahí (o en el negocio o la
+   * compañía de la sede, si su rol es de ese nivel). Sin ninguna, cuando se creó su cuenta. Antes de esa
+   * fecha un día sin jornada no es falta: aún no trabajaba ahí.
+   */
+  async startedAt(userId: string, siteId: string): Promise<Date | null> {
+    const { rows } = await this.auth.pool.query<{ since: Date | null }>(
+      `SELECT COALESCE(
+                (SELECT min(a."createdAt")
+                   FROM "axedaAssignment" a
+                   JOIN "axedaSite" s ON s.id = $2
+                  WHERE a."userId" = $1
+                    AND ((a."scopeType" = 'site' AND a."scopeId" = s.id)
+                      OR (a."scopeType" = 'business' AND a."scopeId" = s."businessId")
+                      OR (a."scopeType" = 'company' AND a."scopeId" = s."companyId"))),
+                (SELECT "createdAt" FROM "user" WHERE id = $1)) AS since`,
+      [userId, siteId],
+    );
+    return rows[0]?.since ?? null;
+  }
+
   /** Id de un rol por su clave. */
   async roleId(key: string): Promise<string | null> {
     const { rows } = await this.auth.pool.query<{ id: string }>(`SELECT id FROM "axedaRole" WHERE key = $1`, [

@@ -8,9 +8,11 @@ import type { RoleKey } from '../src/auth/permissions.js';
 import {
   acceptPrivacy,
   as,
+  backdateAssignments,
   createTenants,
   createUser,
   startApp,
+  startedOn,
   type Tenants,
   type TestApp,
   type TestUser,
@@ -116,6 +118,16 @@ beforeAll(async () => {
   workerN1 = await createUser(t, 'workerN1', { ip: '10.0.0.6' });
   await assign(businessAdmin, 'business-admin', { type: 'business', id: business.id });
   await assign(workerN1, 'worker', { type: 'site', id: siteN1.id });
+  await backdateAssignments([
+    x.workerA1,
+    x.leaderA1,
+    ana,
+    encargado,
+    workerA2,
+    workerB1,
+    businessAdmin,
+    workerN1,
+  ]);
 
   await as(t, x.adminA)
     .put(`/api/v1/sites/${x.siteA1.id}`, { ...SITE, radiusM: 300, shiftStart: '08:00', shiftEnd: '17:00' })
@@ -356,6 +368,26 @@ describe('Calendario', () => {
     expect(d('2026-12-09')).toMatchObject({ status: 'no-record', record: null });
     expect(d('2026-12-11')).toMatchObject({ status: 'future', record: null });
     expect(r.body.totals).toMatchObject({ daysWorked: 3, workedMinutes: 540, manual: 2 });
+  });
+
+  it('quien entró a la sede este mes no tiene faltas antes de su primer día', async () => {
+    setNow('2026-12-10T15:00:00Z');
+    const nueva = await createUser(t, 'nueva', { ip: '10.0.0.9' });
+    await t.auth.axeda.assignments.assign(x.owner.actor, {
+      userId: nueva.userId,
+      roleId: x.roleId('worker'),
+      scope: { type: 'site', id: x.siteA1.id },
+    });
+    await startedOn(nueva, '2026-12-08T16:00:00Z'); // 10:00 del martes 8 en Guadalajara
+    const r = await as(t, x.leaderA1)
+      .get(`/api/v1/sites/${x.siteA1.id}/attendance/users/${nueva.userId}/calendar?month=2026-12`)
+      .expect(200);
+    const d = (date: string) => r.body.days.find((y: { date: string }) => y.date === date);
+    expect(d('2026-12-01')).toMatchObject({ status: 'not-started' });
+    expect(d('2026-12-07')).toMatchObject({ status: 'not-started' });
+    expect(d('2026-12-08')).toMatchObject({ status: 'no-record' });
+    expect(d('2026-12-09')).toMatchObject({ status: 'no-record' });
+    expect(r.body.totals.noRecord).toBe(3); // 8, 9 y hoy (aún sin jornada)
   });
 
   it('sin mes, el actual; el líder ve el de un trabajador; nadie más', async () => {
