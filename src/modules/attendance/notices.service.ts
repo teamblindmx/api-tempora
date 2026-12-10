@@ -30,6 +30,7 @@ const KINDS: readonly Notice['kind'][] = [
   'justification-dispute',
   'site-change',
   'acting-leader',
+  'record-disagreement',
 ];
 const asKind = (k: string): Notice['kind'] => KINDS.find((x) => x === k) ?? 'attendance-review';
 
@@ -157,13 +158,13 @@ export class NoticeService {
     this.notify(j.companyId);
   }
 
-  /** Aviso sin jornada ni justificación: cambio de sede o encargado (ADR 0019). */
+  /** Aviso sin jornada ni justificación: cambio de sede o encargado (ADR 0019), o desacuerdo con una constancia (ADR 0030). */
   async event(
     tx: TransactionClient,
     n: {
       companyId: string;
       siteId: string;
-      kind: 'site-change' | 'acting-leader';
+      kind: 'site-change' | 'acting-leader' | 'record-disagreement';
       userId: string;
       workDate: string;
       detail: string[];

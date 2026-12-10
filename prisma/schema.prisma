@@ -374,7 +374,7 @@ model Notice {
   companyId          String    @map("company_id")
   siteId             String    @map("site_id")
   /// "attendance-review", "justification", "overtime-limit" (ADR 0018), "justification-dispute",
-  /// "site-change" o "acting-leader" (ADR 0019).
+  /// "site-change" o "acting-leader" (ADR 0019), "record-disagreement" (ADR 0030).
   kind               String
   /// El trabajador del que trata el aviso.
   userId             String    @map("user_id")
@@ -568,6 +568,75 @@ model PushSubscription {
   @@unique([companyId, endpoint])
   @@index([companyId, userId])
   @@map("push_subscription")
+  @@schema("app")
+}
+
+/// Acuerdo del registro electrónico de jornada (LFT art. 132, fracc. XXXIV; ADR 0030): la persona acepta
+/// que su jornada se registre en Tempora. La ley le da prueba plena al registro "si se acredita que fue
+/// acordado". Por compañía y versión, igual que el aviso de privacidad. Solo inserción.
+model RecordAgreement {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @map("company_id")
+  userId     String   @map("user_id")
+  version    String
+  acceptedAt DateTime @map("accepted_at") @db.Timestamptz(3)
+  ip         String?
+  userAgent  String?  @map("user_agent")
+
+  @@unique([companyId, userId, version])
+  @@map("record_agreement")
+  @@schema("app")
+}
+
+/// Constancia del registro de jornada (ADR 0030): cada PDF emitido, con su folio, alcance, periodo, quién
+/// lo pidió y la huella SHA-256 del archivo, para comprobar después que no se alteró. Solo inserción.
+model RecordCertificate {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Número del folio ("TEM-000123"). Lo reserva la API antes de armar el PDF, porque el folio va impreso.
+  number      BigInt   @unique
+  companyId   String   @map("company_id")
+  /// "site", "business", "company" o "self" (la pidió el propio trabajador, de toda la compañía).
+  scopeType   String   @map("scope_type")
+  /// Sede, negocio o compañía. En "self", la sede desde la que la pidió.
+  scopeId     String   @map("scope_id")
+  /// Si es de una sola persona.
+  userId      String?  @map("user_id")
+  periodFrom  DateTime @map("period_from") @db.Date
+  periodTo    DateTime @map("period_to") @db.Date
+  issuedBy    String   @map("issued_by")
+  issuedAt    DateTime @map("issued_at") @db.Timestamptz(3)
+  people      Int
+  records     Int
+  /// Huella SHA-256 del PDF, en hexadecimal.
+  sha256      String
+  bytes       Int
+
+  conformity RecordConformity?
+
+  @@unique([id, companyId])
+  @@index([companyId, userId, periodFrom])
+  @@map("record_certificate")
+  @@schema("app")
+}
+
+/// Conformidad del trabajador con su constancia (ADR 0030): "de acuerdo" o "no estoy de acuerdo" con un
+/// comentario. Una por constancia; para cambiarla, genera otra constancia del periodo. Solo inserción.
+model RecordConformity {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @map("company_id")
+  certificateId String   @unique @map("certificate_id") @db.Uuid
+  userId        String   @map("user_id")
+  agrees        Boolean
+  comment       String?
+  respondedAt   DateTime @map("responded_at") @db.Timestamptz(3)
+  ip            String?
+  userAgent     String?  @map("user_agent")
+
+  certificate RecordCertificate @relation(fields: [certificateId, companyId], references: [id, companyId])
+
+  @@unique([certificateId, companyId])
+  @@index([companyId, userId])
+  @@map("record_conformity")
   @@schema("app")
 }
 

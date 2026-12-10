@@ -5,6 +5,10 @@ import { MONTH } from './rules/panel.js';
 
 /** Errores de negocio con código estable, para que el frontend muestre el mensaje correcto. */
 export const ATTENDANCE_ERRORS = {
+  /** No hay una constancia con ese folio en el alcance de quien la busca (ADR 0030). */
+  certificateNotFound: 'TEMPORA_CERTIFICATE_NOT_FOUND',
+  /** Ya respondió la conformidad de esa constancia: para cambiarla, genera otra del periodo. */
+  conformityAlreadyGiven: 'TEMPORA_CONFORMITY_ALREADY_GIVEN',
   siteNotConfigured: 'TEMPORA_SITE_NOT_CONFIGURED',
   codeInvalid: 'TEMPORA_CODE_INVALID',
   /** El código existió pero venció: el frontend ofrece "Registrar entrada tardía" (regla 10). */
@@ -723,7 +727,8 @@ export const NoticeSchema = z.object({
    * attendance-review: una jornada quedó por revisar; justification: llegó una justificación;
    * overtime-limit: alguien se acerca o llegó al tope de horas extra dobles de la semana (ADR 0018);
    * justification-dispute: un trabajador llevó una justificación a RH; site-change: alguien llegó o se
-   * fue de la sede; acting-leader: se designó o revocó un encargado (ADR 0019).
+   * fue de la sede; acting-leader: se designó o revocó un encargado (ADR 0019); record-disagreement: un
+   * trabajador no está de acuerdo con su constancia (ADR 0030).
    */
   kind: z.enum([
     'attendance-review',
@@ -732,6 +737,7 @@ export const NoticeSchema = z.object({
     'justification-dispute',
     'site-change',
     'acting-leader',
+    'record-disagreement',
   ]),
   person: PersonSchema,
   workDate: z.string(),
@@ -741,7 +747,8 @@ export const NoticeSchema = z.object({
    * Motivos de revisión pendientes, el tipo de justificación (late, early-exit, absence) o, en
    * overtime-limit, el nivel ("near" o "reached"). En overtime-limit, workDate es el inicio de la
    * semana de nómina y attendanceRecordId la jornada que lo causó. En site-change: ["in" u "out",
-   * sede de origen, sede de destino]; en acting-leader: ["designated" o "revoked", hasta cuándo].
+   * sede de origen, sede de destino]; en acting-leader: ["designated" o "revoked", hasta cuándo]; en
+   * record-disagreement (ADR 0030): [folio, desde, hasta, comentario] y workDate es el primer día.
    */
   detail: z.array(z.string()),
   createdAt: z.iso.datetime(),
@@ -1013,4 +1020,72 @@ export class AttendanceOverviewDto extends createZodDto(
     /** Sedes activas sin ubicación ni horario en Tempora: aún no registran jornada. */
     notConfigured: z.array(OverviewSiteRef),
   }),
+) {}
+
+// ---------------------------------------------------------------------------------------------
+// Constancia del registro de jornada (ADR 0030).
+
+export class CertificateQueryDto extends createZodDto(
+  z.object({
+    /** Primer día, "YYYY-MM-DD". */
+    from: DateString,
+    /** Último día, incluido. Hasta 62 días después de from. */
+    to: DateString,
+    /** Solo esta persona (usuario de Axeda). Sin él, todas las del alcance. */
+    userId: z.string().trim().min(1).max(100).optional(),
+  }),
+) {}
+
+export class MyCertificateQueryDto extends createZodDto(
+  z.object({
+    from: DateString,
+    to: DateString,
+  }),
+) {}
+
+const ConformitySchema = z.object({
+  agrees: z.boolean(),
+  comment: z.string().nullable(),
+  respondedAt: z.iso.datetime(),
+});
+
+export const CertificateSchema = z.object({
+  /** "TEM-000123": va impreso en cada página del PDF. */
+  folio: z.string(),
+  /** site, business o company (la pidió alguien del patrón) o self (la pidió el trabajador). */
+  scopeType: z.enum(['site', 'business', 'company', 'self']),
+  scopeId: z.string(),
+  /** La persona, si es de una sola. */
+  person: PersonSchema.nullable(),
+  from: z.string(),
+  to: z.string(),
+  issuedAt: z.iso.datetime(),
+  issuedBy: PersonSchema,
+  people: z.number().int(),
+  records: z.number().int(),
+  /** Huella SHA-256 del PDF tal como se entregó (hexadecimal). */
+  sha256: z.string(),
+  bytes: z.number().int(),
+  /** Respuesta del trabajador a su constancia (solo en las que pidió él). */
+  conformity: ConformitySchema.nullable(),
+});
+export class CertificateDto extends createZodDto(CertificateSchema) {}
+
+export class MyCertificatesDto extends createZodDto(
+  z.object({
+    items: z.array(CertificateSchema),
+  }),
+) {}
+
+export class ConformityBodyDto extends createZodDto(
+  z
+    .object({
+      agrees: z.boolean(),
+      /** Obligatorio si no está de acuerdo: qué está mal. */
+      comment: z.string().trim().max(1000).optional(),
+    })
+    .refine((b) => b.agrees || (b.comment?.length ?? 0) >= 5, {
+      message: 'Escribe qué no está bien (al menos 5 letras)',
+      path: ['comment'],
+    }),
 ) {}
