@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { Prisma } from '../../../generated/prisma/client.js';
@@ -22,7 +22,23 @@ import { coversExit } from './rules/commission.js';
 import { EXIT_REVIEW_THRESHOLD_MIN } from './rules/exit.js';
 import { evaluateLateness } from './rules/lateness.js';
 import { checkLocation, type Coordinates } from './rules/location.js';
-import { canSelfCheckOut, DAILY_CODE_DIGITS, evaluateCheckOut, locationReview } from './rules/marking.js';
+import {
+  canSelfCheckOut,
+  DAILY_CODE_DIGITS,
+  evaluateCheckOut,
+  locationReview,
+  offlineReview,
+} from './rules/marking.js';
+import {
+  type ClockEvidence,
+  evaluateClock,
+  matchOfflineCode,
+  OFFLINE_CODE_PERIOD_S,
+  OFFLINE_KEY_BYTES,
+  OFFLINE_KEY_RENEW_DAYS,
+  OFFLINE_KEY_VALID_DAYS,
+  offlineTimeProblem,
+} from './rules/offline.js';
 import { overtimeMinutes } from './rules/overtime.js';
 import { localDate, scheduledEnd } from './rules/workday.js';
 import { NoticeService } from './notices.service.js';
@@ -30,9 +46,24 @@ import { OvertimeWeekService } from './overtime-week.service.js';
 import { dayOf, siteFor } from './work-calendar.js';
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 
 type Location = (Coordinates & { accuracyM?: number | undefined }) | null;
 type CodeRow = NonNullable<Awaited<ReturnType<TransactionClient['dailyCode']['findFirst']>>>;
+
+/** Un marcaje hecho sin conexión: la hora del teléfono y lo que se sabe de su reloj (ADR 0029). */
+export interface OfflineMark {
+  capturedAt: Date;
+  clock: ClockEvidence;
+}
+
+/** Cómo se comprobó el código de una entrada. */
+interface CodeMatch {
+  dailyCodeId: string | null;
+  offlineCodeKeyId: string | null;
+  /** Código del servidor de hoy que ya había vencido a la hora del marcaje (entrada tardía). */
+  expired: boolean;
+}
 
 export function toCodeDto(c: CodeRow) {
   return {
@@ -113,12 +144,65 @@ export class AttendanceService {
   }
 
   /**
+   * La llave de los códigos sin conexión del líder en esta sede (ADR 0029). Se reusa mientras le queden
+   * más de 7 días; si no, se crea otra (la anterior sigue valiendo hasta que vence). Va solo a quien tiene
+   * `daily-code:show`: el trabajador nunca la recibe.
+   */
+  issueOfflineKey() {
+    const { siteId, userId } = this.context();
+    const now = this.clock.now();
+    return this.db.run(async (tx, companyId) => {
+      await siteOrFail(tx, companyId, siteId);
+      const current = await tx.offlineCodeKey.findFirst({
+        where: {
+          companyId,
+          siteId,
+          userId,
+          createdAt: { lte: now },
+          validUntil: { gt: new Date(now.getTime() + OFFLINE_KEY_RENEW_DAYS * DAY) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const key =
+        current ??
+        (await tx.offlineCodeKey.create({
+          data: {
+            companyId,
+            siteId,
+            userId,
+            secret: new Uint8Array(randomBytes(OFFLINE_KEY_BYTES)),
+            createdAt: now,
+            validUntil: new Date(now.getTime() + OFFLINE_KEY_VALID_DAYS * DAY),
+          },
+        }));
+      // La llave en sí nunca va a la auditoría.
+      if (!current) {
+        await this.audit.record(tx, companyId, {
+          action: 'offline-key.issue',
+          targetType: 'offline-code-key',
+          targetId: key.id,
+          after: { siteId, userId, validUntil: key.validUntil.toISOString() },
+        });
+      }
+      return {
+        keyId: key.id,
+        siteId,
+        secret: Buffer.from(key.secret).toString('base64url'),
+        periodSeconds: OFFLINE_CODE_PERIOD_S,
+        digits: DAILY_CODE_DIGITS,
+        validUntil: key.validUntil.toISOString(),
+        serverTime: now.toISOString(),
+      };
+    });
+  }
+
+  /**
    * Entrada (reglas 1 a 4). El código debe ser el vigente de la sede. La ubicación nunca rechaza:
    * fuera del radio o sin ubicación, la jornada se guarda "por revisar" con la distancia real. El
    * retardo se decide aquí, con el horario y la tolerancia de la sede (regla 10, ADR 0014).
    */
   checkIn(code: string, location: Location) {
-    return this.register(code, location, false);
+    return this.register(code, location, { late: false, offline: null });
   }
 
   /**
@@ -126,44 +210,149 @@ export class AttendanceService {
    * generado hoy (no basta con ninguno: el trabajador tuvo que estar ahí para verlo) y queda marcado.
    */
   lateCheckIn(code: string, location: Location) {
-    return this.register(code, location, true);
+    return this.register(code, location, { late: true, offline: null });
   }
 
-  private async register(code: string, location: Location, late: boolean) {
-    const { siteId, userId } = this.context();
-    const now = this.clock.now();
-    try {
-      return await this.db.run(async (tx, companyId) => {
-        const site = await siteOrFail(tx, companyId, siteId);
-        const today = localDate(now, site.timezone);
-        const dailyCode = await tx.dailyCode.findFirst({
-          where: { companyId, siteId, code },
-          orderBy: { createdAt: 'desc' },
-        });
-        if (!dailyCode)
-          fail(HttpStatus.UNPROCESSABLE_ENTITY, ATTENDANCE_ERRORS.codeInvalid, 'Código incorrecto');
-        const expired = dailyCode.expiresAt <= now;
-        if (!late && expired) {
+  /**
+   * Entrada hecha sin conexión (ADR 0029). La hora es la del teléfono y debe caer en la ventana del
+   * código: el de 10 minutos que calculó el teléfono del líder, o uno que generó el servidor. Con un
+   * código del servidor de hoy que ya había vencido a esa hora, cuenta como entrada tardía. Queda "por
+   * revisar, sin conexión" y, si la hora del teléfono no cuadra, también "por revisar, reloj".
+   */
+  offlineCheckIn(code: string, location: Location, mark: OfflineMark) {
+    return this.register(code, location, { late: false, offline: mark });
+  }
+
+  private offlineAt(mark: OfflineMark, receivedAt: Date) {
+    const problem = offlineTimeProblem(mark.capturedAt, receivedAt);
+    if (problem === 'too-old') {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        ATTENDANCE_ERRORS.offlineTooOld,
+        'Pasaron más de 72 horas desde este marcaje. Pide a tu líder que lo registre.',
+      );
+    }
+    if (problem === 'future') {
+      fail(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        ATTENDANCE_ERRORS.offlineTimeInvalid,
+        'La hora de tu teléfono no es correcta. Ajústala y pide a tu líder que registre este marcaje.',
+      );
+    }
+    return { at: mark.capturedAt, clock: evaluateClock(mark.capturedAt, receivedAt, mark.clock) };
+  }
+
+  /** Llaves de los códigos sin conexión de la sede que pudieron estar vigentes a la hora `at`. */
+  private offlineKeys(tx: TransactionClient, companyId: string, siteId: string, at: Date) {
+    const margin = OFFLINE_CODE_PERIOD_S * 1000;
+    return tx.offlineCodeKey.findMany({
+      where: {
+        companyId,
+        siteId,
+        createdAt: { lte: new Date(at.getTime() + margin) },
+        validUntil: { gte: new Date(at.getTime() - margin) },
+      },
+    });
+  }
+
+  /**
+   * Comprueba el código de una entrada. En línea: el código vigente del servidor, uno de hoy ya vencido
+   * (entrada tardía) o el de 10 minutos del teléfono de un líder sin señal. Sin conexión: lo mismo, pero a
+   * la hora del marcaje y sin pedir que el trabajador elija la entrada tardía.
+   */
+  private async matchCode(
+    tx: TransactionClient,
+    companyId: string,
+    siteId: string,
+    code: string,
+    at: Date,
+    timezone: string,
+    opts: { late: boolean; offline: boolean },
+  ): Promise<CodeMatch> {
+    const today = localDate(at, timezone);
+    const dailyCode = await tx.dailyCode.findFirst({
+      where: {
+        companyId,
+        siteId,
+        code,
+        // Sin conexión, el código tuvo que existir ya a la hora del marcaje (margen de reloj de 2 min).
+        ...(opts.offline ? { createdAt: { lte: new Date(at.getTime() + 2 * MIN) } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const usable =
+      dailyCode &&
+      (dailyCode.expiresAt > at || localDate(dailyCode.createdAt, timezone) === today || !opts.offline)
+        ? dailyCode
+        : null;
+    if (usable) {
+      const expired = usable.expiresAt <= at;
+      if (!opts.offline) {
+        if (!opts.late && expired) {
           fail(
             HttpStatus.UNPROCESSABLE_ENTITY,
             ATTENDANCE_ERRORS.codeExpired,
             'El código ya venció. Usa "Registrar entrada tardía" o pide a tu líder uno nuevo.',
           );
         }
-        if (late && !expired) {
+        if (opts.late && !expired) {
           fail(
             HttpStatus.UNPROCESSABLE_ENTITY,
             ATTENDANCE_ERRORS.codeStillValid,
             'El código sigue vigente: registra tu entrada normal',
           );
         }
-        if (late && localDate(dailyCode.createdAt, site.timezone) !== today) {
+        if (opts.late && localDate(usable.createdAt, timezone) !== today) {
           fail(
             HttpStatus.UNPROCESSABLE_ENTITY,
             ATTENDANCE_ERRORS.codeNotToday,
             'Ese código no es de hoy. Pide a tu líder el de hoy.',
           );
         }
+      }
+      return { dailyCodeId: usable.id, offlineCodeKeyId: null, expired };
+    }
+    // El código de 10 minutos de un líder sin señal. Solo vale el de esa hora (no hay entrada tardía con
+    // él: un código viejo de hoy serían 144 posibles por día, demasiado fácil de adivinar).
+    const key = matchOfflineCode(await this.offlineKeys(tx, companyId, siteId, at), code, at);
+    if (key) {
+      if (opts.late) {
+        fail(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          ATTENDANCE_ERRORS.codeStillValid,
+          'El código sigue vigente: registra tu entrada normal',
+        );
+      }
+      return { dailyCodeId: null, offlineCodeKeyId: key.id, expired: false };
+    }
+    return fail(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      ATTENDANCE_ERRORS.codeInvalid,
+      opts.offline
+        ? 'El código no correspondía a la hora de tu marcaje. Pide a tu líder que registre tu entrada.'
+        : 'Código incorrecto',
+    );
+  }
+
+  private async register(
+    code: string,
+    location: Location,
+    opts: { late: boolean; offline: OfflineMark | null },
+  ) {
+    const { siteId, userId } = this.context();
+    const now = this.clock.now();
+    const offline = opts.offline ? this.offlineAt(opts.offline, now) : null;
+    // La hora del marcaje: la del servidor (regla 1) o, sin conexión, la del teléfono ya comprobada.
+    const at = offline?.at ?? now;
+    try {
+      return await this.db.run(async (tx, companyId) => {
+        const site = await siteOrFail(tx, companyId, siteId);
+        const today = localDate(at, site.timezone);
+        const match = await this.matchCode(tx, companyId, siteId, code, at, site.timezone, {
+          late: opts.late,
+          offline: !!offline,
+        });
+        const late = match.expired;
 
         const existing = await tx.attendanceRecord.findFirst({
           where: { companyId, userId, workDate: toDate(today) },
@@ -173,7 +362,7 @@ export class AttendanceService {
         const shift = shiftOf(site);
         const day = await dayOf(tx, companyId, await siteFor(tx, companyId, site, userId), today);
         const lateness = evaluateLateness({
-          checkInAt: now,
+          checkInAt: at,
           workDate: today,
           shift,
           timeZone: site.timezone,
@@ -182,36 +371,45 @@ export class AttendanceService {
           codeExpired: late,
         });
         const check = checkLocation(siteCoords(site), location);
-        const reviewReasons = locationReview('entry', check);
+        const reviewReasons = [...locationReview('entry', check), ...offlineReview('entry', offline?.clock)];
         const record = await tx.attendanceRecord.create({
           data: {
             companyId,
             siteId,
             userId,
             workDate: toDate(today),
-            checkInAt: now,
+            checkInAt: at,
             checkInLatitude: location?.latitude ?? null,
             checkInLongitude: location?.longitude ?? null,
             checkInAccuracyM: location?.accuracyM != null ? Math.round(location.accuracyM) : null,
             checkInDistanceM: check.distanceM,
-            dailyCodeId: dailyCode.id,
+            dailyCodeId: match.dailyCodeId,
+            offlineCodeKeyId: match.offlineCodeKeyId,
             checkInLate: lateness.late,
             checkInLateMinutes: lateness.minutesAfterStart,
             checkInCodeExpired: late,
+            checkInReceivedAt: offline ? now : null,
+            checkInClock: offline?.clock ?? null,
             reviewReasons,
           },
         });
         // Sin coordenadas en la auditoría (dato personal): basta la distancia.
         await this.audit.record(tx, companyId, {
-          action: late ? 'attendance.late-check-in' : 'attendance.check-in',
+          action: offline
+            ? 'attendance.offline-check-in'
+            : late
+              ? 'attendance.late-check-in'
+              : 'attendance.check-in',
           targetType: 'attendance-record',
           targetId: record.id,
           after: {
             siteId,
             userId,
             workDate: today,
-            checkInAt: now.toISOString(),
-            dailyCodeId: dailyCode.id,
+            checkInAt: at.toISOString(),
+            dailyCodeId: match.dailyCodeId,
+            offlineCodeKeyId: match.offlineCodeKeyId,
+            ...(offline ? { offline: true, receivedAt: now.toISOString(), clock: offline.clock } : {}),
             distanceM: check.distanceM,
             late: lateness.late,
             lateMinutes: lateness.minutesAfterStart,
@@ -225,7 +423,7 @@ export class AttendanceService {
         const commission = await tx.commission.findFirst({
           where: { companyId, userId, workDate: toDate(today), cancelledAt: null },
         });
-        return toRecordDto(record, today, shift, undefined, {
+        return toRecordDto(record, localDate(now, site.timezone), shift, undefined, {
           commission,
           timezone: site.timezone,
           lateToleranceMin: site.lateToleranceMin,
@@ -244,13 +442,27 @@ export class AttendanceService {
 
   /** Salida (reglas 6 a 8). Cierra la jornada abierta del trabajador en esta sede. */
   checkOut(location: Location, workerReason: string | null) {
+    return this.exit(location, workerReason, null);
+  }
+
+  /**
+   * Salida hecha sin conexión (ADR 0029): las mismas reglas, a la hora del teléfono. No lleva código, así
+   * que la hora solo la acotan el plazo, la entrada y el reloj monotónico. Queda "por revisar, sin conexión".
+   */
+  offlineCheckOut(location: Location, workerReason: string | null, mark: OfflineMark) {
+    return this.exit(location, workerReason, mark);
+  }
+
+  private exit(location: Location, workerReason: string | null, mark: OfflineMark | null) {
     let reason = workerReason;
     const { siteId, userId } = this.context();
     const now = this.clock.now();
+    const offline = mark ? this.offlineAt(mark, now) : null;
+    const at = offline?.at ?? now;
     return this.db.run(async (tx, companyId) => {
       const site = await siteOrFail(tx, companyId, siteId);
       const shift = shiftOf(site);
-      const today = localDate(now, site.timezone);
+      const today = localDate(at, site.timezone);
       // La jornada que se puede cerrar es la de hoy (o la de ayer en un turno de noche); una más
       // vieja sin salida es "salida pendiente" y la corrige el líder (regla 7).
       const unclosed = await tx.attendanceRecord.findMany({
@@ -281,6 +493,13 @@ export class AttendanceService {
         );
       }
       const workDate = fromDate(open.workDate);
+      if (at < open.checkInAt) {
+        fail(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          ATTENDANCE_ERRORS.offlineTimeInvalid,
+          'La hora de tu salida es anterior a tu entrada. Pide a tu líder que la registre.',
+        );
+      }
 
       const check = checkLocation(siteCoords(site), location);
       const end = shift ? scheduledEnd(workDate, shift, site.timezone) : null;
@@ -292,17 +511,17 @@ export class AttendanceService {
       const overtimeAuthorized =
         !!end &&
         !!authorization &&
-        now > end &&
-        overtimeMinutes(end, now, authorization).unauthorizedMinutes <= EXIT_REVIEW_THRESHOLD_MIN;
+        at > end &&
+        overtimeMinutes(end, at, authorization).unauthorizedMinutes <= EXIT_REVIEW_THRESHOLD_MIN;
       // Regla 11: si está en comisión por el resto del turno, salir antes no pide motivo (es el de la
       // comisión) ni va a revisión por horario.
       const commission = await tx.commission.findFirst({
         where: { companyId, userId, workDate: open.workDate, cancelledAt: null },
       });
-      const onCommission = !!end && !!commission && now < end && coversExit(commission, now, end);
+      const onCommission = !!end && !!commission && at < end && coversExit(commission, at, end);
       if (onCommission && !reason) reason = `En comisión: ${commission.reason}`.slice(0, 500);
       const result = evaluateCheckOut({
-        now,
+        now: at,
         scheduledEnd: end,
         overtimeAuthorized: overtimeAuthorized || onCommission,
         location: check,
@@ -316,9 +535,10 @@ export class AttendanceService {
         );
       }
 
-      const reviewReasons = [...open.reviewReasons, ...result.reviewReasons];
+      const exitReasons = [...result.reviewReasons, ...offlineReview('exit', offline?.clock)];
+      const reviewReasons = [...open.reviewReasons, ...exitReasons];
       const data = {
-        checkOutAt: now,
+        checkOutAt: at,
         checkOutLatitude: location?.latitude ?? null,
         checkOutLongitude: location?.longitude ?? null,
         checkOutAccuracyM: location?.accuracyM != null ? Math.round(location.accuracyM) : null,
@@ -326,6 +546,8 @@ export class AttendanceService {
         checkOutKind: result.kind,
         checkOutReason: reason,
         checkOutSource: 'self',
+        checkOutReceivedAt: offline ? now : null,
+        checkOutClock: offline?.clock ?? null,
         reviewReasons,
       };
       // checkOutAt: null en el where: si dos salidas llegan juntas, solo una cierra la jornada.
@@ -337,24 +559,25 @@ export class AttendanceService {
         fail(HttpStatus.CONFLICT, ATTENDANCE_ERRORS.alreadyCheckedOut, 'Ya registraste tu salida');
       }
       await this.audit.record(tx, companyId, {
-        action: 'attendance.check-out',
+        action: offline ? 'attendance.offline-check-out' : 'attendance.check-out',
         targetType: 'attendance-record',
         targetId: open.id,
         before: { checkOutAt: null, reviewReasons: open.reviewReasons },
         after: {
-          checkOutAt: now.toISOString(),
+          checkOutAt: at.toISOString(),
+          ...(offline ? { offline: true, receivedAt: now.toISOString(), clock: offline.clock } : {}),
           kind: result.kind,
           distanceM: check.distanceM,
           reviewReasons,
         },
         ...(reason ? { reason } : {}),
       });
-      if (result.reviewReasons.length > 0) await this.notices.syncRecord(tx, { ...open, ...data }, now, null);
+      if (exitReasons.length > 0) await this.notices.syncRecord(tx, { ...open, ...data }, now, null);
       // Tope de horas extra dobles de la semana (ADR 0018).
       await this.overtimeWeek.afterExit(tx, companyId, open, now);
       return toRecordDto(
         { ...open, ...data },
-        today,
+        localDate(now, site.timezone),
         shift,
         { timezone: site.timezone, now, authorization },
         { commission, timezone: site.timezone, lateToleranceMin: site.lateToleranceMin },

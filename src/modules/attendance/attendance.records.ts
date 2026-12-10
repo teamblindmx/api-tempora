@@ -76,6 +76,8 @@ export type RecordView = Pick<
   | 'checkInLate'
   | 'checkInLateMinutes'
   | 'checkInCodeExpired'
+  | 'checkInReceivedAt'
+  | 'checkInClock'
   | 'checkOutAt'
   | 'checkOutDistanceM'
   | 'checkOutKind'
@@ -83,6 +85,8 @@ export type RecordView = Pick<
   | 'checkOutSource'
   | 'checkOutBy'
   | 'checkOutComment'
+  | 'checkOutReceivedAt'
+  | 'checkOutClock'
   | 'reviewReasons'
   | 'reviewedReasons'
   | 'reviewedAt'
@@ -93,6 +97,7 @@ export type RecordView = Pick<
 >;
 
 const source = (s: string | null) => (s === 'self' || s === 'manual' ? s : null);
+const clockOf = (c: string | null) => (c === 'ok' || c === 'mismatch' || c === 'unverified' ? c : null);
 
 /** Lo que hace falta para calcular las horas extra de una jornada. Sin esto, `overtime` es null. */
 export interface OvertimeContext {
@@ -144,6 +149,8 @@ export function toRecordDto(
     lateExcused,
     lateMinutes: r.checkInLateMinutes,
     checkInCodeExpired: r.checkInCodeExpired,
+    checkInReceivedAt: r.checkInReceivedAt?.toISOString() ?? null,
+    checkInClock: clockOf(r.checkInClock),
     checkOutAt: r.checkOutAt?.toISOString() ?? null,
     checkOutDistanceM: r.checkOutDistanceM,
     checkOutKind: r.checkOutKind === 'regular' || r.checkOutKind === 'early' ? r.checkOutKind : null,
@@ -151,6 +158,8 @@ export function toRecordDto(
     checkOutSource: source(r.checkOutSource),
     checkOutBy: r.checkOutBy,
     checkOutComment: r.checkOutComment,
+    checkOutReceivedAt: r.checkOutReceivedAt?.toISOString() ?? null,
+    checkOutClock: clockOf(r.checkOutClock),
     workedMinutes: workedMinutes(r.checkInAt, r.checkOutAt),
     needsReview: needsReview(r.reviewReasons, r.reviewedReasons),
     reviewReasons: r.reviewReasons,
