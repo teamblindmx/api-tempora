@@ -27,6 +27,9 @@ import {
   CreateDailyCodeDto,
   DailyCodeDto,
   MyAttendanceDto,
+  OfflineCheckInDto,
+  OfflineCheckOutDto,
+  OfflineKeyDto,
 } from './attendance.schemas.js';
 import { AttendanceService, toCodeDto } from './attendance.service.js';
 import { CorrectionService } from './corrections.service.js';
@@ -81,6 +84,18 @@ class DailyCodeController {
     return toCodeDto(await this.attendance.createDailyCode(body.ttlMinutes));
   }
 
+  /**
+   * La llave de los códigos sin conexión de quien la pide en esta sede (ADR 0029). El teléfono del líder la
+   * guarda y, sin señal, calcula un código nuevo cada 10 minutos. Se reusa mientras le queden más de 7 días.
+   */
+  @Post('offline-key')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.dailyCodeShow, { site: 'siteId' })
+  @ZodResponse({ type: OfflineKeyDto })
+  offlineKey(@Param('siteId') _siteId: string) {
+    return this.attendance.issueOfflineKey();
+  }
+
   /** El código vigente, para volver a mostrarlo. 404 si no hay. */
   @Get()
   @RequirePermission(PERMISSIONS.dailyCodeShow, { site: 'siteId' })
@@ -128,6 +143,44 @@ class AttendanceController {
   @ZodResponse({ type: AttendanceRecordDto })
   checkOut(@Param('siteId') _siteId: string, @Body() body: CheckOutDto) {
     return this.attendance.checkOut(body.location, body.reason);
+  }
+
+  /**
+   * Entrada que el teléfono guardó sin conexión y envía al volver la señal (ADR 0029). La hora es la del
+   * teléfono (`capturedAt`) y debe caer en la ventana del código. Queda "por revisar, sin conexión". Más de
+   * 72 horas después, 422: la registra el líder a mano. Comparte el tope de intentos con la entrada.
+   */
+  @Post('offline/check-in')
+  @RequirePermission(PERMISSIONS.attendanceMark, { site: 'siteId' })
+  @UseGuards(PrivacyAcceptedGuard, PerUserThrottlerGuard)
+  @Throttle({ 'check-in': { limit: CHECK_IN_LIMIT, ttl: 60_000 } })
+  @ZodResponse({ status: 201, type: AttendanceRecordDto })
+  offlineCheckIn(@Param('siteId') _siteId: string, @Body() body: OfflineCheckInDto) {
+    return this.attendance.offlineCheckIn(body.code, body.location, {
+      capturedAt: new Date(body.capturedAt),
+      clock: {
+        elapsedMs: body.clock.elapsedMs,
+        lastServerAt: body.clock.lastServerAt ? new Date(body.clock.lastServerAt) : null,
+        clockJumped: body.clock.clockJumped,
+      },
+    });
+  }
+
+  /** Salida que el teléfono guardó sin conexión (ADR 0029). Mismas reglas que la salida, a esa hora. */
+  @Post('offline/check-out')
+  @HttpCode(200)
+  @RequirePermission(PERMISSIONS.attendanceMark, { site: 'siteId' })
+  @UseGuards(PrivacyAcceptedGuard)
+  @ZodResponse({ type: AttendanceRecordDto })
+  offlineCheckOut(@Param('siteId') _siteId: string, @Body() body: OfflineCheckOutDto) {
+    return this.attendance.offlineCheckOut(body.location, body.reason, {
+      capturedAt: new Date(body.capturedAt),
+      clock: {
+        elapsedMs: body.clock.elapsedMs,
+        lastServerAt: body.clock.lastServerAt ? new Date(body.clock.lastServerAt) : null,
+        clockJumped: body.clock.clockJumped,
+      },
+    });
   }
 
   /** Mi jornada de hoy en esta sede (para mostrar el botón de entrada o de salida). */

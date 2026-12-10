@@ -19,10 +19,25 @@ export type ReviewReason =
   | 'exit:no-location'
   | 'exit:outside-radius'
   /** Regla 8: la salida difiere más de 30 minutos del cierre y no hay autorización. */
-  | 'exit:off-schedule';
+  | 'exit:off-schedule'
+  /** ADR 0029: se marcó sin conexión y llegó después. El líder lo revisa siempre. */
+  | 'entry:offline'
+  | 'exit:offline'
+  /** ADR 0029: sin conexión, y la hora del teléfono no cuadra con su reloj monotónico. */
+  | 'entry:clock'
+  | 'exit:clock';
 
 export function locationReview(stage: 'entry' | 'exit', check: LocationCheck): ReviewReason[] {
   return check.status === 'ok' ? [] : [`${stage}:${check.reason}`];
+}
+
+/** Un marcaje sin conexión siempre va a revisión; si además la hora del teléfono no cuadra, lo dice. */
+export function offlineReview(
+  stage: 'entry' | 'exit',
+  clock: 'ok' | 'mismatch' | 'unverified' | undefined,
+): ReviewReason[] {
+  if (!clock) return [];
+  return clock === 'mismatch' ? [`${stage}:offline`, `${stage}:clock`] : [`${stage}:offline`];
 }
 
 export interface CheckOutInput {

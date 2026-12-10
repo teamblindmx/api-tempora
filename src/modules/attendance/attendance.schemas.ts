@@ -81,6 +81,10 @@ export const ATTENDANCE_ERRORS = {
   /** Una cuadrilla se borra vacía: primero se quita o se mueve a su gente. */
   crewNotEmpty: 'TEMPORA_CREW_NOT_EMPTY',
   crewMemberNotFound: 'TEMPORA_CREW_MEMBER_NOT_FOUND',
+  /** ADR 0029: un marcaje sin conexión que llegó después de 72 horas. Lo registra el líder a mano. */
+  offlineTooOld: 'TEMPORA_OFFLINE_TOO_OLD',
+  /** La hora de un marcaje sin conexión es imposible (del futuro, o una salida antes de la entrada). */
+  offlineTimeInvalid: 'TEMPORA_OFFLINE_TIME_INVALID',
 } as const;
 
 /** Ubicación del teléfono al marcar. Se lee solo en ese momento (regla 5). */
@@ -122,12 +126,64 @@ export class CheckInDto extends createZodDto(
   }),
 ) {}
 
-export class CheckOutDto extends createZodDto(
+const CheckOutSchema = z.object({
+  location: LocationSchema.nullable().default(null),
+  /** Motivo; obligatorio en una salida anticipada (regla 6). */
+  reason: z.string().trim().min(3).max(500).nullable().default(null),
+});
+export class CheckOutDto extends createZodDto(CheckOutSchema) {}
+
+/** La llave de los códigos sin conexión del líder (ADR 0029). Solo para quien tiene `daily-code:show`. */
+export class OfflineKeyDto extends createZodDto(
   z.object({
-    location: LocationSchema.nullable().default(null),
-    /** Motivo; obligatorio en una salida anticipada (regla 6). */
-    reason: z.string().trim().min(3).max(500).nullable().default(null),
+    keyId: z.string(),
+    siteId: z.string(),
+    /** 32 bytes en base64url. El teléfono la guarda y calcula con ella el código de cada 10 minutos. */
+    secret: z.string(),
+    periodSeconds: z.number().int(),
+    digits: z.number().int(),
+    /** Después de esta hora los códigos de esta llave ya no sirven; el teléfono pide otra antes. */
+    validUntil: z.iso.datetime(),
+    /** Hora del servidor, para que el teléfono note si su reloj está mal. */
+    serverTime: z.iso.datetime(),
   }),
+) {}
+
+/** Lo que el teléfono sabe de su reloj al enviar un marcaje hecho sin conexión (ADR 0029). */
+const OfflineMarkSchema = z.object({
+  /** Hora del teléfono al marcar. */
+  capturedAt: z.iso.datetime({ offset: true }),
+  clock: z
+    .object({
+      /** Milisegundos del reloj monotónico entre el marcaje y el envío; null si la app se cerró en medio. */
+      elapsedMs: z
+        .number()
+        .int()
+        .min(0)
+        .max(30 * 24 * 3_600_000)
+        .nullable()
+        .default(null),
+      /** Última hora del servidor que vio el teléfono antes de marcar. */
+      lastServerAt: z.iso.datetime({ offset: true }).nullable().default(null),
+      /** La app vio la hora del teléfono moverse hacia atrás. */
+      clockJumped: z.boolean().default(false),
+    })
+    .default({ elapsedMs: null, lastServerAt: null, clockJumped: false }),
+});
+
+export class OfflineCheckInDto extends createZodDto(
+  z.object({
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'El código tiene 6 dígitos'),
+    location: LocationSchema.nullable().default(null),
+    ...OfflineMarkSchema.shape,
+  }),
+) {}
+
+export class OfflineCheckOutDto extends createZodDto(
+  z.object({ ...CheckOutSchema.shape, ...OfflineMarkSchema.shape }),
 ) {}
 
 /** Cómo es un día en la sede (reglas 15 y 16). */
@@ -216,6 +272,13 @@ export const AttendanceRecordSchema = z.object({
   lateMinutes: z.number().int().nullable(),
   /** Entró con "Registrar entrada tardía" (código de hoy ya vencido). */
   checkInCodeExpired: z.boolean(),
+  /**
+   * Entrada hecha sin conexión (ADR 0029): cuándo llegó al servidor (checkInAt es la hora del teléfono).
+   * Null si se marcó en línea.
+   */
+  checkInReceivedAt: z.iso.datetime().nullable(),
+  /** Qué tan creíble es la hora del teléfono: ok, mismatch (no cuadra) o unverified. Null en línea. */
+  checkInClock: z.enum(['ok', 'mismatch', 'unverified']).nullable(),
   checkOutAt: z.iso.datetime().nullable(),
   checkOutDistanceM: z.number().int().nullable(),
   checkOutKind: z.enum(['regular', 'early']).nullable(),
@@ -223,6 +286,9 @@ export const AttendanceRecordSchema = z.object({
   checkOutSource: z.enum(['self', 'manual']).nullable(),
   checkOutBy: z.string().nullable(),
   checkOutComment: z.string().nullable(),
+  /** Salida hecha sin conexión: cuándo llegó y qué tan creíble es la hora. Null en línea o sin salida. */
+  checkOutReceivedAt: z.iso.datetime().nullable(),
+  checkOutClock: z.enum(['ok', 'mismatch', 'unverified']).nullable(),
   /** Minutos entre entrada y salida; null sin salida. */
   workedMinutes: z.number().int().nullable(),
   /** Hay algún motivo de revisión que el líder aún no revisa. */
