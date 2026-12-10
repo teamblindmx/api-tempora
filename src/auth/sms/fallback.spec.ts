@@ -9,7 +9,12 @@ const failing = (msg: string) => ({
   }),
 });
 const otp: PhoneMessage = { kind: 'otp', code: '123456' };
-const invitation: PhoneMessage = { kind: 'invitation', url: 'https://app.tempora.mx/invitacion?token=abc', business: 'Acme', place: 'sede Guadalajara' };
+const invitation: PhoneMessage = {
+  kind: 'invitation',
+  url: 'https://app.tempora.mx/invitacion?token=abc',
+  business: 'Acme',
+  place: 'sede Guadalajara',
+};
 const TO = '+525512345678';
 
 describe('sendWithFallback', () => {
