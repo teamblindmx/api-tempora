@@ -43,7 +43,7 @@ const JSTATUS_LABEL = {
 const KIND_LABEL = { regular: 'Normal', early: 'Anticipada' } as const;
 
 /** Motivos de revisión en palabras, para quien arma la nómina. */
-const REVIEW_LABEL: Record<string, string> = {
+export const REVIEW_LABEL: Record<string, string> = {
   'entry:no-location': 'Entrada sin ubicación',
   'entry:outside-radius': 'Entrada fuera del radio',
   'exit:no-location': 'Salida sin ubicación',
@@ -59,6 +59,9 @@ const bold = (value: string): Cell => ({ value, fontWeight: 'bold' });
 const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 
 type Row = ExportRow;
+
+/** Sede o negocio de una exportación; null es toda la compañía. */
+export type ExportScope = { type: 'site' | 'business'; id: string };
 type CommissionRowOut = ExportCommission;
 
 /**
@@ -119,7 +122,27 @@ export class ExportService {
   }
 
   /** Lo que llevan el Excel y el PDF: jornadas del rango con todo lo que nómina necesita. */
-  private async collect(from: string, to: string, format: 'xlsx' | 'pdf') {
+  private collect(from: string, to: string, format: 'xlsx' | 'pdf') {
+    return this.gather(from, to, { scope: this.routeScope(), audit: format });
+  }
+
+  /** Sede o negocio de la ruta; null en una ruta de compañía. */
+  routeScope(): ExportScope | null {
+    const siteId = this.cls.get('siteId');
+    const businessId = siteId ? undefined : this.cls.get('businessId');
+    return siteId ? { type: 'site', id: siteId } : businessId ? { type: 'business', id: businessId } : null;
+  }
+
+  /**
+   * Jornadas del rango en un alcance (null: toda la compañía), con todo lo que nómina necesita. Con
+   * `userId`, solo las de esa persona (la constancia, ADR 0030). Con `audit`, deja en la auditoría la
+   * exportación; la constancia deja la suya.
+   */
+  async gather(
+    from: string,
+    to: string,
+    opts: { scope: ExportScope | null; userId?: string; audit?: 'xlsx' | 'pdf' },
+  ) {
     if (from > to || daysInRange(from, to) > EXPORT_MAX_DAYS) {
       fail(
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -127,13 +150,9 @@ export class ExportService {
         `El rango va de "from" a "to" y tiene hasta ${EXPORT_MAX_DAYS} días`,
       );
     }
-    const siteId = this.cls.get('siteId');
-    const businessId = siteId ? undefined : this.cls.get('businessId');
-    const scope: { type: 'site' | 'business'; id: string } | null = siteId
-      ? { type: 'site', id: siteId }
-      : businessId
-        ? { type: 'business', id: businessId }
-        : null;
+    const { scope, userId: onlyUser } = opts;
+    const siteId = scope?.type === 'site' ? scope.id : undefined;
+    const businessId = scope?.type === 'business' ? scope.id : undefined;
     const now = this.clock.now();
 
     const data = await this.db.run(async (tx, companyId) => {
@@ -141,6 +160,7 @@ export class ExportService {
         companyId,
         workDate: { gte: toDate(from), lte: toDate(to) },
         ...(siteId ? { siteId } : businessId ? { site: { businessId } } : {}),
+        ...(onlyUser ? { userId: onlyUser } : {}),
       };
       // Un archivo incompleto sería un error de nómina que nadie ve: si no cabe, se pide acotar el rango.
       if ((await tx.attendanceRecord.count({ where })) > EXPORT_MAX_ROWS) {
@@ -156,7 +176,10 @@ export class ExportService {
         orderBy: [{ workDate: 'asc' }, { checkInAt: 'asc' }],
       });
       const range = { gte: toDate(from), lte: toDate(to) };
-      const scopeWhere = siteId ? { siteId } : businessId ? { site: { businessId } } : {};
+      const scopeWhere = {
+        ...(siteId ? { siteId } : businessId ? { site: { businessId } } : {}),
+        ...(onlyUser ? { userId: onlyUser } : {}),
+      };
       const [holidays, auths, justifications, commissions, startDay] = await Promise.all([
         tx.holiday.findMany({ where: { companyId, date: range } }),
         tx.overtimeAuthorization.findMany({ where: { companyId, workDate: range } }),
@@ -178,12 +201,14 @@ export class ExportService {
         now,
         startDay,
       );
-      await this.audit.record(tx, companyId, {
-        action: 'attendance.export',
-        targetType: scope?.type ?? 'company',
-        targetId: scope?.id ?? companyId,
-        after: { from, to, rows: rows.length, format },
-      });
+      if (opts.audit) {
+        await this.audit.record(tx, companyId, {
+          action: 'attendance.export',
+          targetType: scope?.type ?? 'company',
+          targetId: scope?.id ?? companyId,
+          after: { from, to, rows: rows.length, format: opts.audit },
+        });
+      }
       // Descansos de la cuadrilla de cada quien en la sede de su jornada (ADR 0020).
       const crews = await tx.crewMember.findMany({
         where: { companyId, userId: { in: [...new Set(rows.map((r) => r.userId))] } },
@@ -291,7 +316,7 @@ export class ExportService {
     ]
       .filter(Boolean)
       .join(' · ');
-    return { rows, commissionRows, title };
+    return { rows, commissionRows, title, companyName, scopeName, records };
   }
 
   private detail(rows: Row[]): SheetData {

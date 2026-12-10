@@ -75,6 +75,11 @@ export function noticeText(
       return { title: 'Cambio de sede', body: `${siteName}: alguien cambió de sede (${day}).` };
     case 'acting-leader':
       return { title: 'Encargado', body: `${siteName}: hay un cambio de encargado (${day}).` };
+    case 'record-disagreement':
+      return {
+        title: 'Constancia en desacuerdo',
+        body: `${siteName}: alguien no está de acuerdo con su registro desde el ${day}.`,
+      };
     default:
       return { title: 'Aviso nuevo', body: `${siteName}: hay un aviso nuevo.` };
   }

@@ -374,17 +374,20 @@ describe('Cambio de sede (regla 14)', () => {
   });
 });
 
+// Axeda compara el vencimiento de una asignación con el reloj real, no con el de la prueba (setNow): las
+// fechas del encargado van en el futuro para que la prueba no dependa del día en que corre (2037 tiene el
+// mismo calendario que 2026).
 describe('Encargado (ADR 0019)', () => {
   let evaId: string;
 
   it('el líder designa a alguien de su sede, por omisión hasta el fin del día, y se avisa', async () => {
-    setNow('2026-12-10T16:00:00Z'); // 10:00 en CDMX
+    setNow('2037-12-10T16:00:00Z'); // 10:00 en CDMX
     await designate(leader(), { userId: leader().userId, reason: 'Me voy a junta' }).expect(403);
     const outsider = await designate(leader(), { userId: mover.userId, reason: 'Me voy a junta' });
     expect(outsider.body.code).toBe('TEMPORA_NOT_SITE_EMPLOYEE');
     const tooLong = await designate(leader(), {
       userId: eva.userId,
-      until: '2026-12-11T06:00:01Z',
+      until: '2037-12-11T06:00:01Z',
       reason: 'Me voy a junta',
     });
     expect(tooLong.status).toBe(422);
@@ -394,14 +397,14 @@ describe('Encargado (ADR 0019)', () => {
     expect(r.body).toMatchObject({
       userId: eva.userId,
       designatedBy: leader().userId,
-      until: '2026-12-11T06:00:00.000Z',
+      until: '2037-12-11T06:00:00.000Z',
       active: true,
     });
     evaId = r.body.id;
     expect(await can(eva, 'daily-code:show')).toBe(true);
     expect((await noticesOf('acting-leader', eva))[0]!.detail).toEqual([
       'designated',
-      '2026-12-11T06:00:00.000Z',
+      '2037-12-11T06:00:00.000Z',
     ]);
   });
 
@@ -413,7 +416,7 @@ describe('Encargado (ADR 0019)', () => {
   });
 
   it('se revoca con motivo, pierde el permiso y queda en la lista', async () => {
-    setNow('2026-12-10T18:00:00Z');
+    setNow('2037-12-10T18:00:00Z');
     await as(t, eva)
       .post(path(`/acting-leaders/${evaId}/revoke`), { reason: 'Ya regresé' })
       .expect(403);
@@ -436,13 +439,13 @@ describe('Encargado (ADR 0019)', () => {
   });
 
   it('al vencer deja de contar y se puede designar a otro', async () => {
-    setNow('2026-12-10T19:00:00Z');
+    setNow('2037-12-10T19:00:00Z');
     const short = await designate(leader(), {
       userId: ana.userId,
-      until: '2026-12-10T20:00:00Z',
+      until: '2037-12-10T20:00:00Z',
       reason: 'Una hora nada más',
     }).expect(201);
-    setNow('2026-12-10T21:00:00Z');
+    setNow('2037-12-10T21:00:00Z');
     await designate(leader(), { userId: beto.userId, reason: 'Ahora le toca a Beto' }).expect(201);
     const list = await as(t, leader()).get(path('/acting-leaders')).expect(200);
     const items = list.body.items as { person: { userId: string }; actingLeader: { active: boolean } }[];

@@ -32,6 +32,8 @@ import {
   OfflineKeyDto,
 } from './attendance.schemas.js';
 import { AttendanceService, toCodeDto } from './attendance.service.js';
+import { CERTIFICATE_CONTROLLERS } from './certificate.controllers.js';
+import { CertificateService } from './certificate.service.js';
 import { CorrectionService } from './corrections.service.js';
 import { ExportService } from './export.service.js';
 import { HolidaysService } from './holidays.service.js';
@@ -223,11 +225,13 @@ class AttendanceController {
     ...RULES_CONTROLLERS,
     ...REVIEW_CONTROLLERS,
     ...OVERVIEW_CONTROLLERS,
+    ...CERTIFICATE_CONTROLLERS,
   ],
   providers: [
     AttendanceService,
     LeaderService,
     ExportService,
+    CertificateService,
     OvertimeService,
     OvertimeWeekService,
     SettingsService,

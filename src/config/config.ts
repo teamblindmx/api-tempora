@@ -124,6 +124,16 @@ const EnvSchema = z.object({
     .regex(/^[\w.-]{1,40}$/, 'letras, números, punto o guion, hasta 40')
     .default('2026-11-borrador'),
   /**
+   * Versión vigente del acuerdo del registro electrónico de jornada (ADR 0030; el texto vive en el
+   * frontend). Al cambiarla, la constancia muestra a quien no ha aceptado la nueva como "sin acuerdo
+   * vigente" hasta que la acepte. Súbela cuando el abogado revise el texto.
+   */
+  RECORD_AGREEMENT_VERSION: z
+    .string()
+    .trim()
+    .regex(/^[\w.-]{1,40}$/, 'letras, números, punto o guion, hasta 40')
+    .default('2026-12-borrador'),
+  /**
    * Proxies delante de la API (ADR 0016): vacío = ninguno; un número = cuántos saltos (en una
    * plataforma con balanceador, normalmente 1); o IPs/rangos CIDR. De aquí sale la IP del cliente
    * para los topes de intentos y la auditoría.
