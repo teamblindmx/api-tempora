@@ -49,6 +49,10 @@ const REVIEW_LABEL: Record<string, string> = {
   'exit:no-location': 'Salida sin ubicación',
   'exit:outside-radius': 'Salida fuera del radio',
   'exit:off-schedule': 'Salida fuera de horario',
+  'entry:offline': 'Entrada sin conexión',
+  'exit:offline': 'Salida sin conexión',
+  'entry:clock': 'Entrada sin conexión con hora dudosa',
+  'exit:clock': 'Salida sin conexión con hora dudosa',
 };
 
 const bold = (value: string): Cell => ({ value, fontWeight: 'bold' });
