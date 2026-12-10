@@ -112,7 +112,7 @@ export function monthDays(month: string): string[] {
 }
 
 /** Estado de un día en el calendario del trabajador. */
-export type CalendarStatus = RecordStatus | 'commission' | 'no-record' | 'future';
+export type CalendarStatus = RecordStatus | 'commission' | 'no-record' | 'not-started' | 'future';
 
 /**
  * Un día sin jornada es "no-record", no "falta": la sede aún no tiene días de descanso ni
@@ -123,11 +123,14 @@ export function calendarStatus(
   today: string,
   record: RecordStatus | null,
   commission = false,
+  /** Primer día de la persona en la sede: antes, un día sin jornada es "not-started", no falta. */
+  startDate: string | null = null,
 ): CalendarStatus {
   if (record) return record;
   // Regla 11: un día en comisión sin jornada cuenta como trabajado, no como falta.
   if (commission) return 'commission';
-  return date > today ? 'future' : 'no-record';
+  if (date > today) return 'future';
+  return startDate && date < startDate ? 'not-started' : 'no-record';
 }
 
 /** Días máximos de un rango de exportación (dos quincenas y algo, o un mes completo). */

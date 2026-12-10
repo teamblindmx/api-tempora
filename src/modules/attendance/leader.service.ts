@@ -406,7 +406,7 @@ export class LeaderService {
       const days = monthDays(month ?? today.slice(0, 7));
       const first = days[0]!;
       const last = days.at(-1)!;
-      const [records, infos, auths, justifications, commissions] = await Promise.all([
+      const [records, infos, auths, justifications, commissions, since] = await Promise.all([
         tx.attendanceRecord.findMany({
           where: { companyId, siteId, userId: who, workDate: { gte: toDate(first), lte: toDate(last) } },
         }),
@@ -417,7 +417,10 @@ export class LeaderService {
           orderBy: { submittedAt: 'asc' },
         }),
         commissionsByDay(tx, companyId, { userId: who }, first, last),
+        this.people.startedAt(who, siteId),
       ]);
+      // Antes de entrar a la sede no hay faltas (la persona aún no trabajaba ahí).
+      const startDate = since ? localDate(since, site.timezone) : null;
       const commissionOf = (date: string) => commissions.get(dayKey(who, date)) ?? null;
       const authOf = (date: string): OvertimeRow | null => auths.get(dayKey(who, date)) ?? null;
       const byDate = new Map(
@@ -443,7 +446,7 @@ export class LeaderService {
         const record = byDate.get(date) ?? null;
         const info = infos.get(date)!;
         const commission = commissionOf(date);
-        const base = calendarStatus(date, today, record?.status ?? null, !!commission);
+        const base = calendarStatus(date, today, record?.status ?? null, !!commission, startDate);
         return {
           date,
           status: base === 'no-record' && !info.workday ? ('day-off' as const) : base,

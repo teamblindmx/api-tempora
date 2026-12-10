@@ -284,6 +284,27 @@ export async function createTenants(t: TestApp): Promise<Tenants> {
   return { owner, companyA, companyB, siteA1, siteA2, siteB1, adminA, adminB, leaderA1, workerA1, roleId };
 }
 
+/**
+ * Las pruebas fijan el reloj (diciembre de 2026), pero las asignaciones se crean con la hora real. El calendario
+ * no cuenta faltas antes de que la persona entrara a la sede ("not-started"), así que se mueven 400 días atrás
+ * para que todo el mes de prueba cuente. Se conserva el orden entre ellas.
+ */
+export async function backdateAssignments(users: TestUser[], days = 400) {
+  await query(
+    'auth',
+    `UPDATE "axedaAssignment" SET "createdAt" = "createdAt" - make_interval(days => $2) WHERE "userId" = ANY($1)`,
+    [users.map((u) => u.userId), days],
+  );
+}
+
+/** Fija el día en que la persona entró a sus sedes (todas sus asignaciones). */
+export async function startedOn(user: TestUser, iso: string) {
+  await query('auth', `UPDATE "axedaAssignment" SET "createdAt" = $2 WHERE "userId" = $1`, [
+    user.userId,
+    iso,
+  ]);
+}
+
 /** Peticiones con la sesión de un usuario, desde el frontend de confianza. */
 export function as(t: TestApp, user: TestUser) {
   const withAuth = (r: request.Test) => r.set('Cookie', user.cookie).set('Origin', FRONTEND);
