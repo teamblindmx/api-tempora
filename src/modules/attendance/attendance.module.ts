@@ -50,6 +50,7 @@ import { ActingLeaderService } from './acting-leader.service.js';
 import { SiteTransferService } from './site-transfer.service.js';
 import { PeopleDirectory } from './people.js';
 import { NoticeService } from './notices.service.js';
+import { PayrollExportService } from './payroll-export.service.js';
 import { NoticeSweep } from './notice-sweep.service.js';
 import { OVERVIEW_CONTROLLERS } from './overview.controllers.js';
 import { OverviewService } from './overview.service.js';
@@ -244,6 +245,7 @@ class AttendanceController {
     HolidaysService,
     CorrectionService,
     NoticeService,
+    PayrollExportService,
     // Avisos de RH y del administrador que no nacen de un evento (ADR 0031).
     NoticeSweep,
     OverviewService,

@@ -25,6 +25,8 @@ export const EmployeeProfileSchema = z.object({
   photoUrl: z.string().nullable(),
   /** Sede base de la persona (id de Axeda). */
   siteId: z.string().nullable(),
+  /** Número de la persona en el sistema de nómina (CONTPAQi o NOI; ADR 0032). */
+  payrollCode: z.string().nullable(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -105,6 +107,13 @@ export const EmployeeProfileInputSchema = z
       .optional(),
     /** Sede base: una sede de la compañía que ya tenga ubicación en Tempora. */
     siteId: z.string().min(1).max(128).nullable().optional(),
+    /** Número de empleado en CONTPAQi o NOI: letras, números, punto, guion o guion bajo; único en la compañía. */
+    payrollCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_.-]{1,20}$/, 'hasta 20 letras, números, punto o guion')
+      .nullable()
+      .optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Manda al menos un campo' });
 export type EmployeeProfileInput = z.infer<typeof EmployeeProfileInputSchema>;
@@ -137,6 +146,8 @@ export const EMPLOYEE_ERRORS = {
   emailAlreadyVerified: 'TEMPORA_EMPLOYEE_EMAIL_ALREADY_VERIFIED',
   /** Ya se le reenvió hace poco: se espera antes de mandar otro. */
   verificationTooSoon: 'TEMPORA_EMPLOYEE_VERIFICATION_TOO_SOON',
+  /** Otra persona de la compañía ya tiene ese número de empleado en nómina (ADR 0032). */
+  payrollCodeTaken: 'TEMPORA_PAYROLL_CODE_TAKEN',
 } as const;
 
 /** Baja de una persona del lugar: se le quitan sus roles ahí; sus datos y su asistencia se conservan. */

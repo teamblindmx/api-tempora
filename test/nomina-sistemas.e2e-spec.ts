@@ -1,0 +1,147 @@
+import { strFromU8, unzipSync } from 'fflate';
+import type request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RoleKey } from '../src/auth/permissions.js';
+import { Clock } from '../src/common/clock.js';
+import {
+  as,
+  createTenants,
+  createUser,
+  startedOn,
+  startApp,
+  type Tenants,
+  type TestApp,
+  type TestUser,
+} from './helpers.js';
+
+/**
+ * ADR 0032: archivos de incidencias para CONTPAQi Nóminas y Aspel NOI. Sede A1 (Guadalajara), 08:00 a
+ * 17:00 en CDMX, 10 minutos de tolerancia. Ana entró el lunes 7 de diciembre de 2026: ese día llegó a las
+ * 08:20 y salió a las 19:00 (2 horas extra); el martes, miércoles y jueves no vino. Hoy es viernes 11.
+ */
+
+let t: TestApp;
+let x: Tenants;
+let clock: Clock;
+let ana: TestUser;
+
+const A1 = {
+  latitude: 20.676667,
+  longitude: -103.347222,
+  radiusM: 300,
+  shiftStart: '08:00',
+  shiftEnd: '17:00',
+};
+const setNow = (iso: string) => {
+  clock.now = () => new Date(iso);
+};
+const site = () => x.siteA1.id;
+const company = (p: string) => `/api/v1/companies/${x.companyA.id}${p}`;
+
+const binary = (r: request.Test) =>
+  r.buffer(true).parse((res, cb) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (c: Buffer) => chunks.push(c));
+    res.on('end', () => cb(null, Buffer.concat(chunks)));
+  });
+function xlsxText(body: Buffer): string {
+  const files = unzipSync(new Uint8Array(body));
+  return Object.entries(files)
+    .filter(([name]) => name.startsWith('xl/') && name.endsWith('.xml'))
+    .map(([, data]) => strFromU8(data))
+    .join('\n');
+}
+const payroll = (u: TestUser, system: string, path = `/api/v1/sites/${site()}/attendance/export/payroll`) =>
+  binary(as(t, u).get(`${path}?system=${system}&from=2026-12-07&to=2026-12-11`));
+
+beforeAll(async () => {
+  t = await startApp();
+  x = await createTenants(t);
+  clock = t.app.get(Clock);
+  const assign = (u: TestUser, key: RoleKey) =>
+    t.auth.axeda.assignments.assign(x.owner.actor, {
+      userId: u.userId,
+      roleId: x.roleId(key),
+      scope: { type: 'site', id: site() },
+    });
+  ana = await createUser(t, 'Ana', { ip: '10.32.0.1' });
+  await assign(ana, 'worker');
+  await startedOn(ana, '2026-12-07T06:00:00Z');
+  // Los demás de la sede empiezan hoy: no tienen faltas en el periodo.
+  await startedOn(x.workerA1, '2026-12-11T06:00:00Z');
+  await startedOn(x.leaderA1, '2026-12-11T06:00:00Z');
+  await as(t, x.adminA).put(`/api/v1/sites/${site()}`, A1).expect(200);
+
+  setNow('2026-12-08T15:00:00Z');
+  const manual = (verb: 'check-in' | 'check-out', at: string) =>
+    as(t, x.leaderA1)
+      .post(`/api/v1/sites/${site()}/attendance/manual/${verb}`, {
+        userId: ana.userId,
+        comment: 'Olvidó el teléfono',
+        at,
+      })
+      .expect(verb === 'check-in' ? 201 : 200);
+  await manual('check-in', '2026-12-07T14:20:00Z');
+  await manual('check-out', '2026-12-08T01:00:00Z');
+  setNow('2026-12-11T18:00:00Z');
+});
+afterAll(async () => {
+  await t?.close();
+});
+
+describe('Número de empleado y claves de nómina', () => {
+  it('se captura en la ficha y es único en la compañía', async () => {
+    const r = await as(t, x.adminA)
+      .put(company(`/employees/${ana.userId}`), { payrollCode: 'E-001' })
+      .expect(200);
+    expect(r.body.profile.payrollCode).toBe('E-001');
+    const taken = await as(t, x.adminA).put(company(`/employees/${x.workerA1.userId}`), {
+      payrollCode: 'E-001',
+    });
+    expect(taken.status).toBe(409);
+    expect(taken.body.code).toBe('TEMPORA_PAYROLL_CODE_TAKEN');
+    await as(t, x.adminA)
+      .put(company(`/employees/${x.workerA1.userId}`), { payrollCode: 'no válido' })
+      .expect(400);
+  });
+
+  it('las claves de la compañía: se cambian las que se mandan y las demás quedan', async () => {
+    const before = await as(t, x.adminA).get(company('/settings')).expect(200);
+    expect(before.body.payrollCodes).toMatchObject({ absence: 'FINJ', overtimeDouble: 'HE2' });
+    const r = await as(t, x.adminA)
+      .put(company('/settings'), { payrollCodes: { absence: 'F01' } })
+      .expect(200);
+    expect(r.body.payrollCodes).toMatchObject({ absence: 'F01', late: 'RET', overtimeDouble: 'HE2' });
+    expect(r.body.payrollWeekStart).toBe(1);
+    await as(t, x.adminA)
+      .put(company('/settings'), { payrollCodes: { otra: 'X' } })
+      .expect(400);
+  });
+});
+
+describe('Archivos para el sistema de nómina', () => {
+  it('CONTPAQi: una fila por incidencia y día con el número de empleado y la captura', async () => {
+    const res = await payroll(x.adminA, 'contpaqi').expect(200);
+    expect(res.headers['content-type']).toContain('spreadsheetml');
+    expect(res.headers['content-disposition']).toContain('tempora-contpaqi-2026-12-07-a-2026-12-11.xlsx');
+    const text = xlsxText(res.body as Buffer);
+    for (const s of ['Días y horas', 'Código Empleado', 'E-001', '1F01', '1RET', '2HE2', 'Revisar']) {
+      expect(text).toContain(s);
+    }
+    // Tres faltas (martes a jueves): hoy no cuenta, el día no ha terminado. La hoja Totales las suma.
+    expect(text).toMatch(/<c r="D4"[^>]*><v>3<\/v><\/c>/);
+  });
+
+  it('NOI: movimientos por concepto y faltas por día', async () => {
+    const res = await payroll(x.adminA, 'noi', company('/attendance/export/payroll')).expect(200);
+    const text = xlsxText(res.body as Buffer);
+    for (const s of ['Movimientos', 'Faltas', 'NumTrabajador', 'E-001', 'F01', 'HE2', 'Horas extra dobles']) {
+      expect(text).toContain(s);
+    }
+  });
+
+  it('solo quien exporta reportes; el sistema es contpaqi o noi', async () => {
+    await payroll(x.leaderA1, 'contpaqi').expect(403);
+    await payroll(x.adminA, 'sap').expect(400);
+  });
+});

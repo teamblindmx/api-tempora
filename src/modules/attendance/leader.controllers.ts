@@ -20,12 +20,14 @@ import {
   CalendarQueryDto,
   DayQueryDto,
   ExportQueryDto,
+  PayrollExportQueryDto,
   ManualCheckInDto,
   ManualCheckOutDto,
   SiteDayDto,
 } from './attendance.schemas.js';
 import { ExportService, PDF_TYPE, XLSX_TYPE } from './export.service.js';
 import { LeaderService } from './leader.service.js';
+import { PayrollExportService } from './payroll-export.service.js';
 
 const fileResponse = (type: string) => (file: { buffer: Buffer; fileName: string }) =>
   new StreamableFile(file.buffer, {
@@ -62,6 +64,7 @@ class LeaderController {
   constructor(
     private readonly leader: LeaderService,
     private readonly exports: ExportService,
+    private readonly payroll: PayrollExportService,
   ) {}
 
   /** Quién llegó y quién falta en la sede (hoy, o `?date=YYYY-MM-DD`), con las salidas pendientes. */
@@ -119,6 +122,13 @@ class LeaderController {
   }
 
   /** Lo mismo en PDF, para imprimir y firmar (ADR 0020). */
+  @Get('export/payroll')
+  @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
+  @XlsxDocs()
+  async exportPayroll(@Param('siteId') _siteId: string, @Query() query: PayrollExportQueryDto) {
+    return xlsxResponse(await this.payroll.file(query.system, query.from, query.to));
+  }
+
   @Get('export/pdf')
   @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
   @PdfDocs()
@@ -131,7 +141,28 @@ class LeaderController {
 @ApiTags('jornada')
 @Controller()
 class ExportController {
-  constructor(private readonly exports: ExportService) {}
+  constructor(
+    private readonly exports: ExportService,
+    private readonly payroll: PayrollExportService,
+  ) {}
+
+  /**
+   * Incidencias del periodo para el sistema de nómina (ADR 0032): `?system=contpaqi` (CONTPAQi Nóminas) o
+   * `noi` (Aspel NOI), con el número de empleado y las claves de la compañía. Hasta 62 días.
+   */
+  @Get('businesses/:businessId/attendance/export/payroll')
+  @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
+  @XlsxDocs()
+  async businessPayroll(@Param('businessId') _businessId: string, @Query() query: PayrollExportQueryDto) {
+    return xlsxResponse(await this.payroll.file(query.system, query.from, query.to));
+  }
+
+  @Get('companies/:companyId/attendance/export/payroll')
+  @RequirePermission(PERMISSIONS.reportExport, { company: 'companyId' })
+  @XlsxDocs()
+  async companyPayroll(@Param('companyId') _companyId: string, @Query() query: PayrollExportQueryDto) {
+    return xlsxResponse(await this.payroll.file(query.system, query.from, query.to));
+  }
 
   @Get('businesses/:businessId/attendance/export')
   @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
