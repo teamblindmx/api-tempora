@@ -63,15 +63,17 @@ model Site {
 
 /// Datos de recursos humanos de un empleado. El empleado es un usuario de Axeda (userId).
 model EmployeeProfile {
-  id         String   @id @default(uuid()) @db.Uuid
-  companyId  String   @map("company_id")
-  userId     String   @map("user_id")
-  siteId     String?  @map("site_id")
-  department String?
-  position   String?
-  photoUrl   String?  @map("photo_url")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id")
+  userId      String   @map("user_id")
+  siteId      String?  @map("site_id")
+  department  String?
+  position    String?
+  photoUrl    String?  @map("photo_url")
+  /// Número de la persona en el sistema de nómina (CONTPAQi o NOI; ADR 0032). Único en la compañía.
+  payrollCode String?  @map("payroll_code")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   // FK compuesta: un perfil nunca apunta a una sede de otra compañía (las FK no pasan por RLS).
   site Site? @relation(fields: [siteId, companyId], references: [id, companyId])
@@ -412,6 +414,8 @@ model CompanySettings {
   /// Primer día de la semana de nómina, para topar las horas extra dobles (9 por semana):
   /// 0 = domingo ... 6 = sábado. Por omisión, lunes.
   payrollWeekStart Int      @default(1) @map("payroll_week_start")
+  /// Clave de cada incidencia en el sistema de nómina (ADR 0032); las que falten valen las de omisión.
+  payrollCodes     Json     @default("{}") @map("payroll_codes")
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy        String?  @map("updated_by")
 

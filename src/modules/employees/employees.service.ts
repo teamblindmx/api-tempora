@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { isAxedaError } from '@teamblind/axeda-core';
 import { ClsService } from 'nestjs-cls';
 import { AUTH, type AuthService } from '../../auth/auth.js';
@@ -34,6 +35,7 @@ const toProfile = (p: ProfileRow | undefined) =>
         position: p.position,
         photoUrl: p.photoUrl,
         siteId: p.siteId,
+        payrollCode: p.payrollCode,
         updatedAt: p.updatedAt.toISOString(),
       }
     : null;
@@ -52,6 +54,7 @@ const snapshot = (p: ProfileRow) => ({
   position: p.position,
   photoUrl: p.photoUrl,
   siteId: p.siteId,
+  payrollCode: p.payrollCode,
 });
 
 const auditSummary = (a: StaffAssignment) => ({
@@ -437,31 +440,43 @@ export class EmployeesService {
     }
 
     const data = provided(input);
-    await this.db.run(async (tx, companyId) => {
-      if (input.siteId) {
-        const site = await tx.site.findFirst({ where: { id: input.siteId, companyId } });
-        if (!site) {
+    await this.db
+      .run(async (tx, companyId) => {
+        if (input.siteId) {
+          const site = await tx.site.findFirst({ where: { id: input.siteId, companyId } });
+          if (!site) {
+            fail(
+              HttpStatus.UNPROCESSABLE_ENTITY,
+              EMPLOYEE_ERRORS.siteNotConfigured,
+              'La sede aún no tiene ubicación configurada',
+            );
+          }
+        }
+        const before = await tx.employeeProfile.findFirst({ where: { companyId, userId } });
+        await tx.employeeProfile.upsert({
+          where: { companyId_userId: { companyId, userId } },
+          create: { companyId, userId, ...data },
+          update: data,
+        });
+        await this.audit.record(tx, companyId, {
+          action: before ? 'employee.profile.update' : 'employee.profile.create',
+          targetType: 'employee',
+          targetId: userId,
+          ...(before ? { before: snapshot(before) } : {}),
+          after: { ...data },
+        });
+      })
+      .catch((e: unknown) => {
+        // El número de nómina es único en la compañía (ADR 0032).
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
           fail(
-            HttpStatus.UNPROCESSABLE_ENTITY,
-            EMPLOYEE_ERRORS.siteNotConfigured,
-            'La sede aún no tiene ubicación configurada',
+            HttpStatus.CONFLICT,
+            EMPLOYEE_ERRORS.payrollCodeTaken,
+            'Ese número de empleado ya lo tiene otra persona de la compañía',
           );
         }
-      }
-      const before = await tx.employeeProfile.findFirst({ where: { companyId, userId } });
-      await tx.employeeProfile.upsert({
-        where: { companyId_userId: { companyId, userId } },
-        create: { companyId, userId, ...data },
-        update: data,
+        throw e;
       });
-      await this.audit.record(tx, companyId, {
-        action: before ? 'employee.profile.update' : 'employee.profile.create',
-        targetType: 'employee',
-        targetId: userId,
-        ...(before ? { before: snapshot(before) } : {}),
-        after: { ...data },
-      });
-    });
     return this.get(type, userId);
   }
 }

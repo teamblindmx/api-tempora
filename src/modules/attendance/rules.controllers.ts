@@ -493,7 +493,7 @@ class CrewController {
   }
 }
 
-/** Ajustes de nómina de la compañía (ADR 0018). */
+/** Ajustes de nómina de la compañía (ADR 0018 y 0032). */
 @ApiTags('ajustes')
 @Controller('companies/:companyId/settings')
 class SettingsController {
@@ -507,7 +507,10 @@ class SettingsController {
     return this.settings.get();
   }
 
-  /** Cambia el primer día de la semana de nómina (0 = domingo ... 6 = sábado). */
+  /**
+   * Cambia el primer día de la semana de nómina (0 = domingo ... 6 = sábado) o las claves de incidencia del
+   * sistema de nómina (solo las que se manden).
+   */
   @Put()
   @RequirePermission(PERMISSIONS.settingsManage, { company: 'companyId' })
   @ZodResponse({ type: CompanySettingsDto })

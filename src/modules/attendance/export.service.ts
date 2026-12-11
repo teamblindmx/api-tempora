@@ -141,7 +141,7 @@ export class ExportService {
   async gather(
     from: string,
     to: string,
-    opts: { scope: ExportScope | null; userId?: string; audit?: 'xlsx' | 'pdf' },
+    opts: { scope: ExportScope | null; userId?: string; audit?: 'xlsx' | 'pdf' | 'contpaqi' | 'noi' },
   ) {
     if (from > to || daysInRange(from, to) > EXPORT_MAX_DAYS) {
       fail(
