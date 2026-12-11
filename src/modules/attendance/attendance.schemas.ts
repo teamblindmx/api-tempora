@@ -3,6 +3,7 @@ import { NOTICE_KINDS } from '../push/notice-audience.js';
 import { z } from 'zod';
 import { DAILY_CODE_DEFAULT_TTL, DAILY_CODE_MAX_TTL, DAILY_CODE_MIN_TTL } from './rules/marking.js';
 import { MONTH } from './rules/panel.js';
+import type { IncidenceType } from './rules/payroll-incidences.js';
 
 /** Errores de negocio con código estable, para que el frontend muestre el mensaje correcto. */
 export const ATTENDANCE_ERRORS = {
@@ -784,17 +785,61 @@ export class NoticeListDto extends createZodDto(
 // ---------------------------------------------------------------------------------------------
 // Semana 9: dobles y triples, semana de nómina, comisiones (ADR 0018).
 
+/** Un campo por tipo de incidencia (ADR 0032). */
+const payrollCodesShape = <T extends z.ZodType>(field: T) =>
+  z.object({
+    absence: field,
+    justifiedAbsence: field,
+    late: field,
+    overtimeDouble: field,
+    overtimeTriple: field,
+    sundayPremium: field,
+    restWorked: field,
+    holidayWorked: field,
+  } satisfies Record<IncidenceType, T>);
+
 export const CompanySettingsSchema = z.object({
   companyId: z.string(),
   /** Primer día de la semana de nómina: 0 = domingo ... 6 = sábado. Por omisión 1, lunes. */
   payrollWeekStart: z.number().int(),
+  /**
+   * Clave de cada incidencia en el sistema de nómina (ADR 0032), para los archivos de CONTPAQi y NOI:
+   * falta, falta justificada, retardo, horas dobles, horas triples, domingo trabajado, descanso y festivo
+   * trabajados. Las que no se han cambiado valen las de omisión.
+   */
+  payrollCodes: payrollCodesShape(z.string()),
   /** Null mientras no se haya cambiado nada (valen los de omisión). */
   updatedAt: z.iso.datetime().nullable(),
   updatedBy: z.string().nullable(),
 });
 export class CompanySettingsDto extends createZodDto(CompanySettingsSchema) {}
+
+const PayrollCode = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_.-]{1,20}$/, 'hasta 20 letras, números, punto o guion');
 export class UpdateCompanySettingsDto extends createZodDto(
-  z.object({ payrollWeekStart: z.number().int().min(0).max(6) }),
+  z
+    .object({
+      payrollWeekStart: z.number().int().min(0).max(6).optional(),
+      /** Solo las claves que cambian; las demás se quedan. */
+      payrollCodes: payrollCodesShape(PayrollCode.optional()).strict().optional(),
+    })
+    .refine((v) => v.payrollWeekStart !== undefined || v.payrollCodes !== undefined, {
+      message: 'Manda al menos un ajuste',
+    }),
+) {}
+
+/** Archivo de incidencias para el sistema de nómina (ADR 0032). */
+export class PayrollExportQueryDto extends createZodDto(
+  z.object({
+    /** Primer día, "YYYY-MM-DD". */
+    from: DateString,
+    /** Último día, incluido. Hasta 62 días después de from. */
+    to: DateString,
+    /** contpaqi: CONTPAQi Nóminas; noi: Aspel NOI. */
+    system: z.enum(['contpaqi', 'noi']),
+  }),
 ) {}
 
 const OvertimeTotalsSchema = z.object({
