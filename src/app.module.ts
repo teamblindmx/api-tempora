@@ -13,6 +13,7 @@ import { HealthController } from './health/health.controller.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { EmployeesModule } from './modules/employees/employees.module.js';
+import { LiveModule } from './modules/live/live.module.js';
 import { PrivacyModule } from './modules/privacy/privacy.module.js';
 import { PushModule } from './modules/push/push.module.js';
 import { PUSH_SENDER, type PushSender, pushFromConfig } from './modules/push/push.sender.js';
@@ -45,6 +46,7 @@ export class AppModule implements OnApplicationShutdown {
         RolesModule,
         PrivacyModule,
         PushModule,
+        LiveModule,
         AttendanceModule,
         PlatformModule,
       ],

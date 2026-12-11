@@ -8,6 +8,7 @@ import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { capped, fail, fromDate, LIST_MAX, siteOrFail, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS } from './attendance.schemas.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { NoticeService } from './notices.service.js';
 import { type Person, PeopleDirectory } from './people.js';
 import {
@@ -94,6 +95,7 @@ export class JustificationService {
     private readonly people: PeopleDirectory,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly live: LiveEvents,
   ) {}
 
   private context() {
@@ -164,6 +166,7 @@ export class JustificationService {
             PROBLEM_MESSAGES[problem],
           );
         }
+        this.live.changed(companyId, siteId, 'justifications', 'attendance');
         const j = await tx.justification.create({
           data: {
             companyId,
@@ -270,6 +273,7 @@ export class JustificationService {
         );
       }
       const data = { status: decision, resolvedBy: actorId, resolvedAt: now, resolutionComment: comment };
+      this.live.changed(companyId, siteId, 'justifications', 'attendance');
       const updated = await tx.justification.updateMany({
         where: { id, companyId, status: 'pending' },
         data,
@@ -436,9 +440,14 @@ export class JustificationService {
     from: string,
     data: Prisma.JustificationUpdateManyMutationInput,
   ) {
-    const updated = await tx.justification.updateMany({ where: { id, companyId, status: from }, data });
-    if (updated.count === 0) {
+    const updated = await tx.justification.updateManyAndReturn({
+      where: { id, companyId, status: from },
+      data,
+      select: { siteId: true },
+    });
+    if (updated.length === 0) {
       fail(HttpStatus.CONFLICT, ATTENDANCE_ERRORS.justificationResolved, 'Esa justificación ya cambió');
     }
+    this.live.changed(companyId, updated[0]!.siteId, 'justifications', 'attendance');
   }
 }

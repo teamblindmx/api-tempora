@@ -41,6 +41,7 @@ import {
 } from './rules/offline.js';
 import { overtimeMinutes } from './rules/overtime.js';
 import { localDate, scheduledEnd } from './rules/workday.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { NoticeService } from './notices.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { dayOf, siteFor } from './work-calendar.js';
@@ -89,6 +90,7 @@ export class AttendanceService {
     private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly live: LiveEvents,
   ) {}
 
   private context() {
@@ -110,6 +112,7 @@ export class AttendanceService {
         where: { companyId, siteId, expiresAt: { gt: now }, createdAt: { lte: now } },
         data: { expiresAt: now },
       });
+      this.live.changed(companyId, siteId, 'dailyCode');
       const code = await tx.dailyCode.create({
         data: {
           companyId,
@@ -372,6 +375,7 @@ export class AttendanceService {
         });
         const check = checkLocation(siteCoords(site), location);
         const reviewReasons = [...locationReview('entry', check), ...offlineReview('entry', offline?.clock)];
+        this.live.changed(companyId, siteId, 'attendance');
         const record = await tx.attendanceRecord.create({
           data: {
             companyId,
@@ -551,6 +555,7 @@ export class AttendanceService {
         reviewReasons,
       };
       // checkOutAt: null en el where: si dos salidas llegan juntas, solo una cierra la jornada.
+      this.live.changed(companyId, siteId, 'attendance');
       const updated = await tx.attendanceRecord.updateMany({
         where: { id: open.id, companyId, checkOutAt: null },
         data,

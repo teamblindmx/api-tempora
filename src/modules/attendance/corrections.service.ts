@@ -17,6 +17,7 @@ import {
   toRecordDto,
 } from './attendance.records.js';
 import { ATTENDANCE_ERRORS } from './attendance.schemas.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { NoticeService } from './notices.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 import { type Person, PeopleDirectory } from './people.js';
@@ -81,6 +82,7 @@ export class CorrectionService {
     private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly live: LiveEvents,
   ) {}
 
   private context() {
@@ -186,6 +188,7 @@ export class CorrectionService {
       }
 
       // Las horas de antes en el where: si alguien más la cambió entretanto, no se pisa.
+      this.live.changed(companyId, r.siteId, 'attendance');
       const updated = await tx.attendanceRecord.updateMany({
         where: { id, companyId, checkInAt: r.checkInAt, checkOutAt: r.checkOutAt },
         data,
@@ -243,6 +246,7 @@ export class CorrectionService {
         reviewedBy: actorId,
         reviewComment: comment,
       };
+      this.live.changed(companyId, r.siteId, 'attendance');
       const updated = await tx.attendanceRecord.updateMany({
         where: { id, companyId, reviewReasons: { equals: r.reviewReasons } },
         data,
