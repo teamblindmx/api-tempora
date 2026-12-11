@@ -171,7 +171,7 @@ describe('Avisos como notificación push', () => {
     expect((await t.app.get(PushDispatcher).dispatch(x.companyA.id)).sent).toBe(0);
   });
 
-  it('una disputa llega también a Recursos Humanos', async () => {
+  it('una disputa llega a Recursos Humanos, no al líder ni al administrador (ADR 0031)', async () => {
     t.pushes.length = 0;
     setNow('2026-12-08T16:00:00Z');
     await as(t, x.leaderA1)
@@ -182,9 +182,9 @@ describe('Avisos como notificación push', () => {
       .expect(200);
     await t.pushIdle();
     expect(pushesTo('rh').map((p) => p.payload.title)).toEqual(['Justificación en disputa']);
-    expect(pushesTo('lider-a1').map((p) => p.payload.title)).toEqual(['Justificación en disputa']);
-    // El administrador de la compañía también puede decidirla.
-    expect(pushesTo('admin-a-10').map((p) => p.payload.title)).toEqual(['Justificación en disputa']);
+    expect(pushesTo('lider-a1')).toHaveLength(0);
+    // El administrador también puede decidirla, pero hay alguien de RH: a él no le llega.
+    expect(pushesTo('admin-a-10')).toHaveLength(0);
     expect(pushesTo('lider-a2')).toHaveLength(0);
   });
 

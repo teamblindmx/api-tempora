@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RoleKey } from '../src/auth/permissions.js';
 import { Clock } from '../src/common/clock.js';
 import {
+  ownerRollback,
   acceptPrivacy,
   as,
   createTenants,
@@ -44,12 +45,11 @@ const justify = (u: TestUser, body: object) => as(t, u).post(path('/justificatio
 const forWorker = (by: TestUser, body: object) => as(t, by).post(path('/justifications/for-worker'), body);
 const act = (u: TestUser, id: string, verb: string, body: object = {}) =>
   as(t, u).post(path(`/justifications/${id}/${verb}`), body);
-const notices = (siteId = site()) =>
-  as(t, siteId === site() ? leader() : x.adminA)
-    .get(path('/notices?status=all', siteId))
-    .expect(200);
-const noticesOf = async (kind: string, u: TestUser, siteId = site()) =>
-  (await notices(siteId)).body.items.filter(
+/** Los avisos de la sede como los ve `viewer` (cada rol ve los suyos, ADR 0031). */
+const notices = (siteId = site(), viewer = leader()) =>
+  as(t, viewer).get(path('/notices?status=all', siteId)).expect(200);
+const noticesOf = async (kind: string, u: TestUser, siteId = site(), viewer = leader()) =>
+  (await notices(siteId, viewer)).body.items.filter(
     (i: { kind: string; person: { userId: string } }) => i.kind === kind && i.person.userId === u.userId,
   ) as { detail: string[]; justificationId: string | null; readAt: string | null }[];
 const designate = (by: TestUser, body: object) => as(t, by).post(path('/acting-leaders'), body);
@@ -94,7 +94,7 @@ afterAll(async () => {
 describe('Justificaciones con disputa (regla 12)', () => {
   let anaId: string;
 
-  it('rechazada por el líder, el trabajador la lleva a RH y el líder recibe aviso', async () => {
+  it('rechazada por el líder, el trabajador la lleva a RH y RH recibe aviso', async () => {
     setNow('2026-12-08T15:00:00Z');
     anaId = (
       await justify(ana, { workDate: '2026-12-07', kind: 'absence', reason: 'Cita en el IMSS' }).expect(201)
@@ -115,8 +115,10 @@ describe('Justificaciones con disputa (regla 12)', () => {
       disputeComment: 'Sí llevé el comprobante, lo tiene RH',
       disputable: false,
     });
-    const n = await noticesOf('justification-dispute', ana);
+    const n = await noticesOf('justification-dispute', ana, site(), rh);
     expect(n).toHaveLength(1);
+    // La disputa es de RH (ADR 0031): el líder ya no la ve en sus avisos.
+    expect(await noticesOf('justification-dispute', ana)).toHaveLength(0);
     expect(n[0]).toMatchObject({ justificationId: anaId, readAt: null });
     // Dos veces no.
     expect((await act(ana, anaId, 'dispute', { comment: 'Otra vez la disputo' })).status).toBe(409);
@@ -154,7 +156,7 @@ describe('Justificaciones con disputa (regla 12)', () => {
       (await act(rh, anaId, 'arbitrate', { decision: 'rejected', comment: 'Lo pensé mejor' })).status,
     ).toBe(409);
     expect((await act(ana, anaId, 'dispute', { comment: 'Ya la ganamos' })).status).toBe(409);
-    expect((await noticesOf('justification-dispute', ana))[0]!.readAt).not.toBeNull();
+    expect((await noticesOf('justification-dispute', ana, site(), rh))[0]!.readAt).not.toBeNull();
     const after = await as(t, rh)
       .get(`/api/v1/companies/${x.companyA.id}/justifications/disputed`)
       .expect(200);
@@ -302,11 +304,17 @@ describe('Cambio de sede (regla 14)', () => {
       reason: 'Se abre turno en Monterrey',
     });
     expect((await noticesOf('site-change', mover))[0]!.detail).toEqual(['out', site(), x.siteA2.id]);
-    expect((await noticesOf('site-change', mover, x.siteA2.id))[0]!.detail).toEqual([
-      'in',
-      site(),
-      x.siteA2.id,
-    ]);
+    // Monterrey no tiene líder: el aviso queda en la sede (y su administrador recibe "sede sin líder").
+    const inA2 = await ownerRollback<{ detail: string[] }>(async (c) => {
+      await c.query(`SELECT set_config('app.company_id', $1, true)`, [x.companyA.id]);
+      return (
+        await c.query(
+          `SELECT detail FROM app.notice WHERE site_id = $1 AND kind = 'site-change' AND user_id = $2`,
+          [x.siteA2.id, mover.userId],
+        )
+      ).rows;
+    });
+    expect(inA2[0]!.detail).toEqual(['in', site(), x.siteA2.id]);
     // El historial se filtra por persona, y la ficha lo ve desde la compañía.
     const only = await as(t, leader())
       .get(path(`/transfers?userId=${mover.userId}`))
