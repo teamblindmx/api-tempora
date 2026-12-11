@@ -53,6 +53,7 @@ administrada (Railway, Render, Fly o similar) y PostgreSQL 16 es un servicio adm
 | `PUSH_PROVIDER`                                                 | `webpush` (con `console` la API no arranca en producción)                               |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`        | Llaves de `npx web-push generate-vapid-keys` (una vez) y `mailto:` de contacto          |
 | `PRIVACY_NOTICE_VERSION`                                        | La versión del aviso que revisó el abogado                                              |
+| `RECORD_AGREEMENT_VERSION`                                      | Versión del acuerdo del registro electrónico revisado (ADR 0030)                        |
 | `DB_POOL_MAX`, `AUTH_POOL_MAX`                                  | 10 y 5; que la suma no pase del límite de conexiones del plan de Postgres               |
 
 **Resend.** En Resend, agrega el dominio (mejor un subdominio para correo, p. ej.
@@ -139,6 +140,7 @@ La plataforma construye la imagen con el `Dockerfile` de la raíz (o la toma de 
       spam.
 - [ ] Twilio con cuenta de pago (la de prueba no manda textos propios) y un SMS real recibido.
 - [ ] `PRIVACY_NOTICE_VERSION` con el texto que revisó el abogado.
+- [ ] `RECORD_AGREEMENT_VERSION` con el texto del acuerdo del registro que revisó el abogado.
 - [ ] `/health/ready` en 200 y configurado en la plataforma.
 - [ ] Dueño de la plataforma creado; `piloto.json` corrido; el líder entra y ve su sede.
 - [ ] Coordenadas y radio de la sede probados en el lugar (marcar desde la entrada y desde el

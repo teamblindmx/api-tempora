@@ -32,6 +32,8 @@ import {
   OfflineKeyDto,
 } from './attendance.schemas.js';
 import { AttendanceService, toCodeDto } from './attendance.service.js';
+import { CERTIFICATE_CONTROLLERS } from './certificate.controllers.js';
+import { CertificateService } from './certificate.service.js';
 import { CorrectionService } from './corrections.service.js';
 import { ExportService } from './export.service.js';
 import { HolidaysService } from './holidays.service.js';
@@ -48,6 +50,7 @@ import { ActingLeaderService } from './acting-leader.service.js';
 import { SiteTransferService } from './site-transfer.service.js';
 import { PeopleDirectory } from './people.js';
 import { NoticeService } from './notices.service.js';
+import { NoticeSweep } from './notice-sweep.service.js';
 import { OVERVIEW_CONTROLLERS } from './overview.controllers.js';
 import { OverviewService } from './overview.service.js';
 import { SitesModule } from '../sites/sites.module.js';
@@ -223,11 +226,13 @@ class AttendanceController {
     ...RULES_CONTROLLERS,
     ...REVIEW_CONTROLLERS,
     ...OVERVIEW_CONTROLLERS,
+    ...CERTIFICATE_CONTROLLERS,
   ],
   providers: [
     AttendanceService,
     LeaderService,
     ExportService,
+    CertificateService,
     OvertimeService,
     OvertimeWeekService,
     SettingsService,
@@ -239,6 +244,8 @@ class AttendanceController {
     HolidaysService,
     CorrectionService,
     NoticeService,
+    // Avisos de RH y del administrador que no nacen de un evento (ADR 0031).
+    NoticeSweep,
     OverviewService,
     PeopleDirectory,
     PerUserThrottlerGuard,

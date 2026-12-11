@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '../../auth/permissions.js';
 import { Public, RequirePermission } from '../../auth/require-permission.decorator.js';
 import { APP_CONFIG, type AppConfig } from '../../config/config.js';
+import { NoticeAudience } from './notice-audience.js';
 import { PushDispatcher, PushSubscriptions } from './push.service.js';
 
 /** base64url sin relleno. */
@@ -96,7 +97,7 @@ class PushSubscriptionsController {
 /** El PUSH_SENDER lo registra AppModule.forRoot (las pruebas ponen uno falso). */
 @Module({
   controllers: [PushKeyController, PushSubscriptionsController],
-  providers: [PushSubscriptions, PushDispatcher],
-  exports: [PushDispatcher],
+  providers: [PushSubscriptions, PushDispatcher, NoticeAudience],
+  exports: [PushDispatcher, NoticeAudience],
 })
 export class PushModule {}

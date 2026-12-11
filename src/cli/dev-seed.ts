@@ -32,6 +32,7 @@ const USERS = [
   { key: 'lider', name: 'Luis Líder' },
   { key: 'trabajador', name: 'Tania Trabajadora' },
   { key: 'trabajador2', name: 'Teo Trabajador' },
+  { key: 'trabajador3', name: 'Dani Trabajador' },
 ] as const;
 type UserKey = (typeof USERS)[number]['key'];
 const SETTINGS = (latitude: number, longitude: number) => ({

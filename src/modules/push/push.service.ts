@@ -1,13 +1,12 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
-import { AUTH, type AuthService } from '../../auth/auth.js';
-import { PERMISSIONS } from '../../auth/permissions.js';
 import { Clock } from '../../common/clock.js';
 import { type BasePrisma, withCompany } from '../../database/prisma-client.js';
 import { PRISMA_BASE, TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { fail } from '../attendance/attendance.records.js';
+import { NoticeAudience, recipientsOf, type SiteAudience } from './notice-audience.js';
 import { PUSH_SENDER, type PushSender, type PushTarget } from './push.sender.js';
 import { isPushEndpoint, noticePayload, type PushPayload, topicOf } from './push.rules.js';
 
@@ -27,7 +26,7 @@ interface ClaimedNotice {
   id: string;
   siteId: string;
   kind: string;
-  userId: string;
+  userId: string | null;
   workDate: Date;
   detail: string[];
   readAt: Date | null;
@@ -159,8 +158,8 @@ async function sendAll(
 /**
  * Manda las notificaciones push de los avisos (ADR 0021). Un aviso nace con `push_pending_since`;
  * después del commit de la transacción que lo creó, este despachador lo reclama (lo pone en null en
- * un solo UPDATE, así dos instancias de la API no lo mandan dos veces) y lo manda a quien atiende los
- * avisos de esa sede. Si la API se cae entre el commit y el envío, el aviso sale con el siguiente de
+ * un solo UPDATE, así dos instancias de la API no lo mandan dos veces) y lo manda a quien le toca ese
+ * tipo de aviso en la sede (ADR 0031: el líder y su encargado, Recursos Humanos o el administrador). Si la API se cae entre el commit y el envío, el aviso sale con el siguiente de
  * la misma compañía, salvo que lleve más de una hora: entonces solo queda en la lista de avisos.
  */
 @Injectable()
@@ -171,7 +170,7 @@ export class PushDispatcher implements OnApplicationShutdown {
 
   constructor(
     @Inject(PRISMA_BASE) private readonly base: BasePrisma,
-    @Inject(AUTH) private readonly auth: AuthService,
+    private readonly audience: NoticeAudience,
     @Inject(PUSH_SENDER) private readonly sender: PushSender,
     private readonly db: TenantDb,
   ) {}
@@ -228,12 +227,12 @@ export class PushDispatcher implements OnApplicationShutdown {
     if (notices.length === 0) return stats;
 
     const at = new Date();
-    const sites = new Map<string, { name: string; recipients: Set<string>; arbiters: Set<string> }>();
+    const sites = new Map<string, SiteAudience>();
     for (const siteId of new Set(notices.map((n) => n.siteId))) {
-      const site = await this.siteRecipients(siteId, at);
+      const site = await this.audience.forSite(siteId, at);
       if (site) sites.set(siteId, site);
     }
-    const everyone = [...sites.values()].flatMap((s) => [...s.recipients, ...s.arbiters]);
+    const everyone = [...sites.values()].flatMap((s) => [...s.site, ...s.hr, ...s.admin]);
     if (everyone.length === 0) return stats;
     const subs = await withCompany(this.base, companyId, (tx) =>
       tx.pushSubscription.findMany({ where: { companyId, userId: { in: [...new Set(everyone)] } } }),
@@ -244,10 +243,8 @@ export class PushDispatcher implements OnApplicationShutdown {
     for (const n of notices) {
       const site = sites.get(n.siteId);
       if (!site) continue;
-      const to = new Set(site.recipients);
-      if (n.kind === 'justification-dispute') for (const u of site.arbiters) to.add(u);
       // Quien es el tema del aviso no recibe su propio aviso (p. ej. un líder que cambió de sede).
-      to.delete(n.userId);
+      const to = recipientsOf(n.kind, site, n.userId);
       const targets = subs.filter((s) => to.has(s.userId) && !gone.has(s.id));
       if (targets.length === 0) continue;
       const payload = noticePayload({ ...n, workDate: n.workDate.toISOString().slice(0, 10) }, site.name);
@@ -278,52 +275,5 @@ export class PushDispatcher implements OnApplicationShutdown {
       });
     }
     return stats;
-  }
-
-  /**
-   * Quién recibe los avisos de una sede: quien tiene una asignación vigente **en la sede** con un rol
-   * que ve la asistencia (líder, encargado). Los administradores de compañía o negocio ven los avisos
-   * en la app, pero no reciben push de cada sede. En una disputa, también Recursos Humanos (quien
-   * puede decidirla en la sede, su negocio o su compañía).
-   */
-  private async siteRecipients(siteId: string, at: Date) {
-    const { rows: siteRows } = await this.auth.pool.query<{
-      name: string;
-      companyId: string;
-      businessId: string | null;
-    }>(`SELECT name, "companyId", "businessId" FROM "axedaSite" WHERE id = $1 AND "deletedAt" IS NULL`, [
-      siteId,
-    ]);
-    const site = siteRows[0];
-    if (!site) return null;
-    const { rows } = await this.auth.pool.query<{ userId: string; arbiter: boolean }>(
-      `SELECT DISTINCT a."userId",
-              NOT (a."scopeType" = 'site' AND r.permissions ? $5) AS arbiter
-         FROM "axedaAssignment" a
-         JOIN "axedaRole" r ON r.id = a."roleId"
-         JOIN "user" u ON u.id = a."userId"
-        WHERE (a."expiresAt" IS NULL OR a."expiresAt" > $4)
-          AND r.status = 'active' AND u.banned IS NOT TRUE
-          AND (
-            (a."scopeType" = 'site' AND a."scopeId" = $1 AND r.permissions ? $5)
-            OR (r.permissions ? $6 AND (
-                  (a."scopeType" = 'site' AND a."scopeId" = $1)
-               OR (a."scopeType" = 'business' AND a."scopeId" = $2)
-               OR (a."scopeType" = 'company' AND a."scopeId" = $3)))
-          )`,
-      [
-        siteId,
-        site.businessId,
-        site.companyId,
-        at,
-        PERMISSIONS.attendanceRead,
-        PERMISSIONS.justificationArbitrate,
-      ],
-    );
-    return {
-      name: site.name,
-      recipients: new Set(rows.filter((r) => !r.arbiter).map((r) => r.userId)),
-      arbiters: new Set(rows.filter((r) => r.arbiter).map((r) => r.userId)),
-    };
   }
 }
