@@ -241,6 +241,31 @@ describe('Señales', () => {
     await as(t, businessAdmin).post(`/api/v1/sites/${siteN1.id}/daily-code`).expect(201);
     await business.next(change('dailyCode', siteN1.id));
   });
+
+  it('autorizar y cerrar horas extra avisan a quien ve la sede', async () => {
+    const admin = await open(`/api/v1/sites/${x.siteA1.id}/events`, x.adminA);
+    const hello = await admin.next((m) => m.event === 'hello');
+    const before = (hello.data as { versions: Record<string, { attendance?: number }> }).versions[
+      x.siteA1.id
+    ];
+    const auth = await as(t, x.leaderA1)
+      .post(`/api/v1/sites/${x.siteA1.id}/overtime`, {
+        userId: ana.userId,
+        until: null,
+        reason: 'Inventario de fin de año',
+      })
+      .expect(201);
+    const authorized = await admin.next(change('attendance', x.siteA1.id));
+    expect((authorized.data as { version: number }).version).toBe((before?.attendance ?? 0) + 1);
+    await as(t, x.leaderA1)
+      .post(`/api/v1/sites/${x.siteA1.id}/overtime/${(auth.body as { id: string }).id}/close`)
+      .expect(200);
+    await admin.next(
+      (m) =>
+        change('attendance', x.siteA1.id)(m) &&
+        (m.data as { version: number }).version > (authorized.data as { version: number }).version,
+    );
+  });
 });
 
 function businessOf(site: Site): string {

@@ -37,8 +37,8 @@ No WebSockets: nada aquí es bidireccional (marcar sigue siendo un POST con su c
   la más vieja se cierra. Al apagar, se cierran todas para que los navegadores pasen a la instancia nueva.
 - Quién emite: `NoticeService` (cada aviso creado, atendido o con motivos nuevos), `NoticeSweep`,
   `AttendanceService` (código del día, entrada, salida), `LeaderService` (marcaje manual),
-  `CorrectionsService` (corrección y revisión) y `JustificationService` (alta, respuesta, disputa y
-  decisión).
+  `CorrectionsService` (corrección y revisión), `JustificationService` (alta, respuesta, disputa y
+  decisión) y `OvertimeService` (autorizar y cerrar horas extra, como `attendance`).
 
 ## Frontend
 

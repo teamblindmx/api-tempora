@@ -4,6 +4,7 @@ import { Clock } from '../../common/clock.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditService } from '../audit/audit.service.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import {
   fail,
   fromDate,
@@ -37,6 +38,7 @@ export class OvertimeService {
     private readonly people: PeopleDirectory,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly live: LiveEvents,
   ) {}
 
   private context() {
@@ -133,6 +135,8 @@ export class OvertimeService {
         );
       }
       const data = { until, reason: input.reason, authorizedBy: actorId, authorizedAt: now };
+      // Cambia cuánto del tiempo extra cuenta como autorizado (señales en vivo, ADR 0033).
+      this.live.changed(companyId, siteId, 'attendance');
       const saved = existing
         ? await tx.overtimeAuthorization.update({ where: { id: existing.id }, data })
         : await tx.overtimeAuthorization.create({
@@ -177,6 +181,7 @@ export class OvertimeService {
       });
       if (updated.count === 0)
         fail(HttpStatus.CONFLICT, ATTENDANCE_ERRORS.overtimeClosed, 'Esa autorización ya se cerró');
+      this.live.changed(companyId, siteId, 'attendance');
       await this.audit.record(tx, companyId, {
         action: 'overtime.close',
         targetType: 'overtime-authorization',
