@@ -17,6 +17,7 @@ import { confirmEmailOnLink, newEmailLink } from './email-change.js';
 import { nameRule } from './profile-name.js';
 import { invitationPlace } from './invitation-place.js';
 import { invitationPlugin } from './invitation-plugin.js';
+import { myAccessPlugin } from './my-access-plugin.js';
 import { passwordPlugin } from './password-plugin.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
@@ -155,6 +156,8 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
       passwordPlugin(),
       // La pantalla del enlace de una invitación: qué es y crear la cuenta por correo (ADR 0028).
       invitationPlugin(pool),
+      // Mis accesos en Mi perfil: rol, compañía, negocio y sede de cada asignación (ADR 0035).
+      myAccessPlugin(pool),
     ],
     // Recuperar la contraseña: el enlace de Better Auth lleva a `redirectTo` (una pantalla del frontend
     // de confianza) con ?token=. Better Auth no revela si el correo existe y revoca las sesiones al
