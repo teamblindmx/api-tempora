@@ -1,25 +1,15 @@
-import { APIError } from 'better-auth/api';
 import { isPhoneOnlyEmail } from '@teamblind/axeda-better-auth';
 
 /**
- * Agregar un correo a una cuenta que entra por teléfono (Mi cuenta en el frontend). Quien entra por
- * teléfono tiene un correo de relleno (`<número>@phone.invalid`, de Axeda) y sin verificar.
+ * El correo de la cuenta desde Mi perfil, con `/change-email` de Better Auth sin
+ * `updateEmailWithoutVerification`: el correo no cambia al pedirlo, sino al abrir los enlaces, así nadie se
+ * queda con un correo ajeno.
  *
- * Se usa `/change-email` de Better Auth sin `updateEmailWithoutVerification`: el correo se guarda hasta
- * que la persona abre el enlace que llega al correo nuevo, así nadie se queda con un correo ajeno.
+ * - Quien entra por teléfono tiene un correo de relleno (`<número>@phone.invalid`, de Axeda) y sin verificar:
+ *   lo agrega con un enlace que llega al correo nuevo (ADR 0025).
+ * - Quien ya tiene un correo confirmado lo cambia en dos pasos (ADR 0034): aprueba desde el actual
+ *   (`sendChangeEmailConfirmation`) y Better Auth manda entonces el enlace al nuevo; al abrirlo, cambia.
  */
-
-/**
- * Por ahora solo se agrega un correo; cambiar uno ya confirmado pediría confirmar también desde el
- * anterior (ADR 0025). Sin sesión responde Better Auth (401).
- */
-export function emailChangeRule(currentEmail: string) {
-  if (isPhoneOnlyEmail(currentEmail)) return;
-  throw new APIError('FORBIDDEN', {
-    code: 'TEMPORA_EMAIL_ALREADY_SET',
-    message: 'Tu cuenta ya tiene un correo. Para cambiarlo, pide ayuda a soporte.',
-  });
-}
 
 /**
  * Al abrir el enlace, Better Auth cambia el correo pero conserva el `emailVerified` de antes (falso en
@@ -35,4 +25,29 @@ export function confirmEmailOnLink(
   if (typeof data.email !== 'string' || isPhoneOnlyEmail(data.email)) return undefined;
   if (data.emailVerified !== false) return undefined;
   return { data: { emailVerified: true } };
+}
+
+/** Lo que el frontend lee en `?correo=` al volver: aprobó desde el correo actual, o el cambio quedó hecho. */
+const APPROVED = 'aprobado';
+const CONFIRMED = 'confirmado';
+
+/**
+ * Better Auth manda el enlace al correo nuevo con el mismo `callbackURL` que el de aprobar. El frontend pide
+ * volver a `/cuenta?correo=aprobado` tras aprobar; en el enlace del correo nuevo eso se cambia a
+ * `correo=confirmado`, la misma vuelta que al agregar un correo, para que diga que el cambio quedó hecho.
+ * Cualquier otro enlace queda igual.
+ */
+export function newEmailLink(url: string): string {
+  const link = new URL(url);
+  const callback = link.searchParams.get('callbackURL');
+  if (!callback) return url;
+  const absolute = /^https?:\/\//i.test(callback);
+  const target = new URL(callback, 'http://relativo.invalid');
+  if (target.searchParams.get('correo') !== APPROVED) return url;
+  target.searchParams.set('correo', CONFIRMED);
+  link.searchParams.set(
+    'callbackURL',
+    absolute ? target.toString() : `${target.pathname}${target.search}${target.hash}`,
+  );
+  return link.toString();
 }

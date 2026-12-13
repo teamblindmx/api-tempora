@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { confirmEmailOnLink, emailChangeRule } from './email-change.js';
+import { confirmEmailOnLink, newEmailLink } from './email-change.js';
 
-describe('Agregar un correo a una cuenta de teléfono', () => {
-  it('se permite cuando la cuenta tiene el correo de relleno', () => {
-    expect(() => emailChangeRule('523312345678@phone.invalid')).not.toThrow();
+describe('El enlace al correo nuevo al cambiarlo', () => {
+  const api = 'https://api.tempora.mx/api/auth/verify-email?token=t';
+  const linkWith = (callback: string) => `${api}&callbackURL=${encodeURIComponent(callback)}`;
+  const callbackOf = (url: string) => new URL(url).searchParams.get('callbackURL');
+
+  it('tras aprobar desde el correo actual, vuelve diciendo que el cambio quedó hecho', () => {
+    expect(callbackOf(newEmailLink(linkWith('https://app.tempora.mx/cuenta?correo=aprobado')))).toBe(
+      'https://app.tempora.mx/cuenta?correo=confirmado',
+    );
+    expect(callbackOf(newEmailLink(linkWith('/cuenta?correo=aprobado')))).toBe('/cuenta?correo=confirmado');
   });
 
-  it('no cambia un correo que la cuenta ya tiene', () => {
-    expect(() => emailChangeRule('rosa@taller.mx')).toThrow(
-      expect.objectContaining({ body: expect.objectContaining({ code: 'TEMPORA_EMAIL_ALREADY_SET' }) }),
-    );
+  it('deja igual cualquier otro enlace', () => {
+    const add = linkWith('/cuenta?correo=confirmado');
+    expect(newEmailLink(add)).toBe(add);
+    expect(newEmailLink(linkWith('/'))).toBe(linkWith('/'));
+    expect(newEmailLink(api)).toBe(api);
   });
 });
 

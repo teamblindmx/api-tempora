@@ -13,7 +13,8 @@ import type { Axeda, AssignmentScope } from '@teamblind/axeda-core';
 import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
 import { businessDetailsProblems } from './business-details.js';
-import { confirmEmailOnLink, emailChangeRule } from './email-change.js';
+import { confirmEmailOnLink, newEmailLink } from './email-change.js';
+import { nameRule } from './profile-name.js';
 import { invitationPlace } from './invitation-place.js';
 import { invitationPlugin } from './invitation-plugin.js';
 import { passwordPlugin } from './password-plugin.js';
@@ -163,8 +164,15 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
       sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) =>
         mailer.sendPasswordResetEmail(user.email, url),
     },
-    // Quien entra por teléfono puede agregar su correo desde Mi cuenta (ver email-change.ts).
-    user: { changeEmail: { enabled: true } },
+    // Agregar o cambiar el correo desde Mi perfil (ver email-change.ts). Con un correo confirmado, primero
+    // se aprueba desde ese correo (ADR 0034).
+    user: {
+      changeEmail: {
+        enabled: true,
+        sendChangeEmailConfirmation: async ({ user, url }: { user: { email: string }; url: string }) =>
+          mailer.sendEmailChangeApproval(user.email, verificationLink(url, appUrl(config))),
+      },
+    },
     // Cada intento manda un correo: el mismo tope que reenviar la confirmación.
     rateLimit: {
       ...preset.rateLimit,
@@ -181,14 +189,13 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     emailVerification: {
       sendOnSignUp: true,
       sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) =>
-        mailer.sendVerificationEmail(user.email, verificationLink(url, appUrl(config))),
+        mailer.sendVerificationEmail(user.email, verificationLink(newEmailLink(url), appUrl(config))),
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         await platformRules(pool, config, ctx.path, ctx.body);
-        if (ctx.path === '/change-email') {
-          const session = await getSessionFromCtx(ctx);
-          if (session) emailChangeRule(session.user.email);
+        if (ctx.path === '/update-user') {
+          nameRule(ctx.body);
           return;
         }
         if (ctx.path === '/axeda/site/create' || ctx.path === '/axeda/site/restore') {

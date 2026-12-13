@@ -63,18 +63,6 @@ describe('Agregar un correo a una cuenta de teléfono (Mi cuenta)', () => {
     expect(opened.status).toBe(302);
     expect(opened.headers['location']).toBe(`${FRONTEND}/cuenta`);
     expect(await userRow(phone.userId)).toEqual({ email, emailVerified: true });
-
-    // Ya con correo, la regla no deja cambiarlo por aquí.
-    const again = await changeEmail(phone, { newEmail: uniqueEmail('otro') });
-    expect(again.status).toBe(403);
-    expect(again.body.code).toBe('TEMPORA_EMAIL_ALREADY_SET');
-  });
-
-  it('no cambia el correo de quien ya tiene uno', async () => {
-    const res = await changeEmail(x.workerA1, { newEmail: uniqueEmail('nuevo') });
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('TEMPORA_EMAIL_ALREADY_SET');
-    expect((await userRow(x.workerA1.userId)).email).toBe(x.workerA1.email);
   });
 
   it('con un correo que ya es de otra cuenta responde igual, pero no manda nada ni lo cambia', async () => {
@@ -95,5 +83,53 @@ describe('Agregar un correo a una cuenta de teléfono (Mi cuenta)', () => {
       .set('X-Forwarded-For', '10.30.1.1')
       .send({ newEmail: uniqueEmail('anonimo') });
     expect(res.status).toBe(401);
+  });
+});
+
+describe('Cambiar un correo confirmado (Mi perfil, ADR 0034)', () => {
+  it('se aprueba desde el correo actual y cambia al abrir el enlace del nuevo', async () => {
+    const user = x.workerA1;
+    const before = await userRow(user.userId);
+    expect(before.emailVerified).toBe(true);
+    t.outbox.delete(user.email);
+
+    const email = uniqueEmail('cambio');
+    const res = await changeEmail(user, { newEmail: email, callbackURL: '/cuenta?correo=aprobado' });
+    expect(res.status).toBe(200);
+    // Nada llega al correo nuevo hasta que se aprueba desde el actual.
+    const approval = new URL(await waitFor(t.outbox, user.email));
+    expect(t.outbox.has(email)).toBe(false);
+    expect(approval.searchParams.get('callbackURL')).toBe(`${FRONTEND}/cuenta?correo=aprobado`);
+
+    const approved = await request(t.server).get(approval.pathname + approval.search);
+    expect(approved.status).toBe(302);
+    expect(approved.headers['location']).toBe(`${FRONTEND}/cuenta?correo=aprobado`);
+    expect(await userRow(user.userId)).toEqual(before);
+
+    const confirm = new URL(await waitFor(t.outbox, email));
+    expect(confirm.searchParams.get('callbackURL')).toBe(`${FRONTEND}/cuenta?correo=confirmado`);
+    const opened = await request(t.server).get(confirm.pathname + confirm.search);
+    expect(opened.status).toBe(302);
+    expect(opened.headers['location']).toBe(`${FRONTEND}/cuenta?correo=confirmado`);
+    expect(await userRow(user.userId)).toEqual({ email, emailVerified: true });
+  });
+});
+
+describe('Editar el nombre (Mi perfil, ADR 0034)', () => {
+  const nameOf = async (id: string) =>
+    (await query<{ name: string }>('auth', 'SELECT name FROM "user" WHERE id = $1', [id]))[0]!.name;
+
+  it('cambia el nombre de la cuenta', async () => {
+    const res = await as(t, x.leaderA1).post('/api/auth/update-user').send({ name: 'Rosa Martínez' });
+    expect(res.status).toBe(200);
+    expect(await nameOf(x.leaderA1.userId)).toBe('Rosa Martínez');
+  });
+
+  it('no deja un nombre vacío', async () => {
+    const before = await nameOf(x.leaderA1.userId);
+    const res = await as(t, x.leaderA1).post('/api/auth/update-user').send({ name: '   ' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('TEMPORA_INVALID_NAME');
+    expect(await nameOf(x.leaderA1.userId)).toBe(before);
   });
 });
