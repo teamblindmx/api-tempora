@@ -8,8 +8,8 @@ import { addDays } from './workday.js';
  * nunca la propia. Agregar una salida que no existe no es una corrección: es el marcado manual.
  */
 
-/** Días hacia atrás (en la zona de la sede) que se pueden corregir: un periodo de nómina largo. */
-export const CORRECTION_MAX_DAYS_BACK = 31;
+/** Días hacia atrás (en la zona de la sede) que se pueden corregir: una quincena (ADR 0036). */
+export const CORRECTION_MAX_DAYS_BACK = 15;
 
 const HOUR = 3_600_000;
 

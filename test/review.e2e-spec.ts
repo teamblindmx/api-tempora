@@ -366,7 +366,7 @@ describe('Corrección de horas (regla 13)', () => {
       comment: 'Demasiado tarde para esto',
     });
     expect(old.status).toBe(422);
-    expect(old.body.message).toMatch(/31 días/);
+    expect(old.body.message).toMatch(/15 días/);
   });
 
   it('valida el cuerpo: alguna hora y un comentario', async () => {

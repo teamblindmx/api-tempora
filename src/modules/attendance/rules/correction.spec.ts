@@ -45,10 +45,10 @@ describe('planCorrection', () => {
 
   it(`solo corrige los últimos ${CORRECTION_MAX_DAYS_BACK} días`, () => {
     expect(
-      planCorrection({ ...base, today: '2027-01-09', checkOutAt: new Date('2026-12-09T23:30:00Z') }),
+      planCorrection({ ...base, today: '2026-12-24', checkOutAt: new Date('2026-12-09T23:30:00Z') }),
     ).toMatchObject({ ok: true });
     expect(
-      planCorrection({ ...base, today: '2027-01-10', checkOutAt: new Date('2026-12-09T23:30:00Z') }),
+      planCorrection({ ...base, today: '2026-12-25', checkOutAt: new Date('2026-12-09T23:30:00Z') }),
     ).toEqual({ ok: false, problem: 'too-old' });
   });
 

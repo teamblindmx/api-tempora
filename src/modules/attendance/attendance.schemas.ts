@@ -697,7 +697,7 @@ export class RecordDetailDto extends createZodDto(
 
 export class ReviewQueryDto extends createZodDto(
   z.object({
-    /** Rango de días de jornada; por omisión, los últimos 31 días. */
+    /** Rango de días de jornada; por omisión, los últimos 15 días (los que aún se corrigen). */
     from: DateString.optional(),
     to: DateString.optional(),
   }),

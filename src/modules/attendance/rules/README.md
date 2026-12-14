@@ -18,5 +18,5 @@ validadas por un laboralista: aquí solo se calculan horas, nunca dinero (regla 
 | `justification.ts` | 12: qué se puede justificar y cuándo                                         |
 | `manual.ts`        | 13: límites del marcado manual del líder (hasta 7 días, máximo 24 h)         |
 | `panel.ts`         | Panel del líder, calendario y rango de exportación                           |
-| `correction.ts`    | 13: corrección de horas (hasta 31 días, mismo día, solo salidas que existen) |
+| `correction.ts`    | 13: corrección de horas (hasta 15 días, mismo día, solo salidas que existen) |
 | `review.ts`        | 3 y 8: qué sigue por revisar y "fuera de horario" al corregir la salida      |

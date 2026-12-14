@@ -43,7 +43,7 @@ class RecordsController {
   }
 
   /**
-   * Corrige la hora de entrada o de salida (hasta 31 días atrás), con comentario obligatorio. Queda en
+   * Corrige la hora de entrada o de salida (hasta 15 días atrás), con comentario obligatorio. Queda en
    * el historial con el valor anterior y el nuevo. No agrega una salida que falta: eso es
    * `manual/check-out`.
    */

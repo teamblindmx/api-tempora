@@ -300,7 +300,7 @@ export class CorrectionService {
     return { person: people.get(record.userId) ?? unknownPerson(record.userId), record, corrections };
   }
 
-  /** Jornadas de la sede con algo sin revisar (por omisión, las del último mes). */
+  /** Jornadas de la sede con algo sin revisar (por omisión, las de los días que aún se corrigen). */
   async queue(q: { from?: string | undefined; to?: string | undefined }) {
     const { siteId } = this.context();
     const now = this.clock.now();
