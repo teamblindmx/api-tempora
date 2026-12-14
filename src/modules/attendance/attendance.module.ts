@@ -19,6 +19,7 @@ import { RequirePermission } from '../../auth/require-permission.decorator.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { PrivacyAcceptedGuard, PrivacyModule } from '../privacy/privacy.module.js';
+import { LiveModule } from '../live/live.module.js';
 import { PushModule } from '../push/push.module.js';
 import {
   AttendanceRecordDto,
@@ -209,6 +210,8 @@ class AttendanceController {
     PrivacyModule,
     // Los avisos nuevos salen también como notificación push (ADR 0021).
     PushModule,
+    // Las pantallas abiertas se enteran de los cambios por señales en vivo (ADR 0033).
+    LiveModule,
     // El tope se cuenta en la base (ADR 0020): vale con varias instancias de la API.
     ThrottlerModule.forRootAsync({
       imports: [AttemptCounterModule],

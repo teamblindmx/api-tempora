@@ -55,6 +55,7 @@ const auth = await createAuth(config, {
       if (!linksOnly) await realMail.sendInvitationEmail(to, url);
     },
     sendPasswordResetEmail: (to, url) => realMail.sendPasswordResetEmail(to, url),
+    sendEmailChangeApproval: (to, url) => realMail.sendEmailChangeApproval(to, url),
   },
   phone,
 });

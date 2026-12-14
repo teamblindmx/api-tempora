@@ -1,6 +1,6 @@
 # ADR 0025: Agregar un correo desde Mi cuenta
 
-- Estado: aceptada
+- Estado: aceptada; cambiar un correo ya confirmado, reemplazado por el ADR 0034
 - Fecha: 2026-12-09
 
 ## Contexto

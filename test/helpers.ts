@@ -97,6 +97,9 @@ export async function startApp(overrides: Record<string, string> = {}): Promise<
       async sendPasswordResetEmail(to, url) {
         outbox.set(to, url);
       },
+      async sendEmailChangeApproval(to, url) {
+        outbox.set(to, url);
+      },
     },
     phone: {
       async send(to, message, prefer) {

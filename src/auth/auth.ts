@@ -13,9 +13,11 @@ import type { Axeda, AssignmentScope } from '@teamblind/axeda-core';
 import { CLIENT_IP_HEADER } from '../common/client-ip.js';
 import { type AppConfig, appUrl } from '../config/config.js';
 import { businessDetailsProblems } from './business-details.js';
-import { confirmEmailOnLink, emailChangeRule } from './email-change.js';
+import { confirmEmailOnLink, newEmailLink } from './email-change.js';
+import { nameRule } from './profile-name.js';
 import { invitationPlace } from './invitation-place.js';
 import { invitationPlugin } from './invitation-plugin.js';
+import { myAccessPlugin } from './my-access-plugin.js';
 import { passwordPlugin } from './password-plugin.js';
 import { canGrant, grantorLevel } from './grant-policy.js';
 import { mailerFromConfig } from './mail/from-config.js';
@@ -165,6 +167,8 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
       passwordPlugin(),
       // La pantalla del enlace de una invitación: qué es y crear la cuenta por correo (ADR 0028).
       invitationPlugin(pool),
+      // Mis accesos en Mi perfil: rol, compañía, negocio y sede de cada asignación (ADR 0035).
+      myAccessPlugin(pool),
     ],
     // Recuperar la contraseña: el enlace de Better Auth lleva a `redirectTo` (una pantalla del frontend
     // de confianza) con ?token=. Better Auth no revela si el correo existe y revoca las sesiones al
@@ -174,8 +178,15 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
       sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) =>
         mailer.sendPasswordResetEmail(user.email, url),
     },
-    // Quien entra por teléfono puede agregar su correo desde Mi cuenta (ver email-change.ts).
-    user: { changeEmail: { enabled: true } },
+    // Agregar o cambiar el correo desde Mi perfil (ver email-change.ts). Con un correo confirmado, primero
+    // se aprueba desde ese correo (ADR 0034).
+    user: {
+      changeEmail: {
+        enabled: true,
+        sendChangeEmailConfirmation: async ({ user, url }: { user: { email: string }; url: string }) =>
+          mailer.sendEmailChangeApproval(user.email, verificationLink(url, appUrl(config))),
+      },
+    },
     // Cada intento manda un correo: el mismo tope que reenviar la confirmación.
     rateLimit: {
       ...preset.rateLimit,
@@ -192,7 +203,7 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     emailVerification: {
       sendOnSignUp: true,
       sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) =>
-        mailer.sendVerificationEmail(user.email, verificationLink(url, appUrl(config))),
+        mailer.sendVerificationEmail(user.email, verificationLink(newEmailLink(url), appUrl(config))),
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -203,9 +214,8 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
           });
         }
         await platformRules(pool, config, ctx.path, ctx.body);
-        if (ctx.path === '/change-email') {
-          const session = await getSessionFromCtx(ctx);
-          if (session) emailChangeRule(session.user.email);
+        if (ctx.path === '/update-user') {
+          nameRule(ctx.body);
           return;
         }
         if (ctx.path === '/axeda/site/restore') {

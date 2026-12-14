@@ -48,6 +48,16 @@ export const emailText = {
       html: layout('Crea tu contraseña nueva', intro, 'Crear contraseña', url, outro),
     };
   },
+  emailChangeApproval(url: string): Email {
+    const intro = 'Pidieron cambiar el correo de tu cuenta de Tempora por otro.';
+    const outro =
+      'Al aprobarlo, mandamos un enlace al correo nuevo; el cambio queda hecho cuando se abre. El enlace vence en una hora. Si no lo pediste, ignora este correo: tu correo no cambia.';
+    return {
+      subject: 'Tempora: aprueba el cambio de tu correo',
+      text: `${intro} Si fuiste tú, apruébalo aquí:\n\n${url}\n\n${outro}\n`,
+      html: layout('Aprueba el cambio de tu correo', intro, 'Aprobar el cambio', url, outro),
+    };
+  },
   invitation(url: string): Email {
     const intro = 'Te invitaron a Tempora, el registro de jornada de tu trabajo.';
     const outro = 'Si no esperabas esta invitación, ignora este correo.';

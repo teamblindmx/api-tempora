@@ -12,6 +12,7 @@ import { type BasePrisma, type TransactionClient, withCompany } from '../../data
 import { PRISMA_BASE } from '../../database/tenant-db.service.js';
 import { countActiveSites, countActiveWorkers, companyEntitlements } from '../../platform/usage.js';
 import { LIMITS, limitOf } from '../../platform/entitlements.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { NoticeAudience } from '../push/notice-audience.js';
 import { PushDispatcher } from '../push/push.service.js';
 import { fromDate, shiftOf, type SiteRow, toDate } from './attendance.records.js';
@@ -70,6 +71,7 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly people: PeopleDirectory,
     private readonly audience: NoticeAudience,
     private readonly push: PushDispatcher,
+    private readonly live: LiveEvents,
   ) {}
 
   onApplicationBootstrap() {
@@ -161,11 +163,11 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
     return this.save(companyId, notices, now);
   }
 
-  /** Guarda los avisos que aún no existen y manda su push. */
+  /** Guarda los avisos que aún no existen y manda su push y la señal a las pantallas abiertas (ADR 0033). */
   async save(companyId: string, notices: readonly SweepNotice[], now: Date): Promise<number> {
     if (notices.length === 0) return 0;
-    const { count } = await withCompany(this.base, companyId, (tx) =>
-      tx.notice.createMany({
+    const created = await withCompany(this.base, companyId, (tx) =>
+      tx.notice.createManyAndReturn({
         data: notices.map((n) => ({
           companyId,
           siteId: n.siteId,
@@ -177,10 +179,13 @@ export class NoticeSweep implements OnApplicationBootstrap, OnModuleDestroy {
           createdAt: now,
         })),
         skipDuplicates: true,
+        select: { siteId: true },
       }),
     );
-    if (count > 0) this.push.schedule(companyId);
-    return count;
+    if (created.length > 0) this.push.schedule(companyId);
+    for (const siteId of new Set(created.map((n) => n.siteId)))
+      this.live.publish(companyId, siteId, ['notices']);
+    return created.length;
   }
 
   /** Los avisos que tocan en una sede ahora. */

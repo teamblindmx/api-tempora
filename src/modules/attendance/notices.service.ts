@@ -12,6 +12,7 @@ import {
   NoticeAudience,
   audiencesOfUser,
 } from '../push/notice-audience.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { PushDispatcher } from '../push/push.service.js';
 import { fail, fromDate, type RecordRow, toDate } from './attendance.records.js';
 import { ATTENDANCE_ERRORS, type NoticeSchema } from './attendance.schemas.js';
@@ -68,14 +69,22 @@ export class NoticeService {
     private readonly clock: Clock,
     private readonly push: PushDispatcher,
     private readonly audience: NoticeAudience,
+    private readonly live: LiveEvents,
   ) {}
 
   /**
    * Cada aviso nuevo nace esperando su notificación push (push_pending_since, ADR 0021); esta la
-   * manda cuando la transacción haga commit. Si se revierte, no sale nada.
+   * manda cuando la transacción haga commit. Si se revierte, no sale nada. Las pantallas abiertas de la
+   * sede reciben además la señal de que cambiaron los avisos (ADR 0033).
    */
-  private notify(companyId: string) {
+  private notify(companyId: string, siteId: string) {
     this.push.afterCommit(companyId);
+    this.changed(companyId, siteId);
+  }
+
+  /** Un aviso cambió sin notificación push (atendido, motivos nuevos): solo la señal en vivo. */
+  private changed(companyId: string, siteId: string) {
+    this.live.changed(companyId, siteId, 'notices');
   }
 
   /**
@@ -91,12 +100,14 @@ export class NoticeService {
     if (pending.length === 0) {
       if (open && actorId) {
         await tx.notice.update({ where: { id: open.id }, data: { readAt: now, readBy: actorId } });
+        this.changed(r.companyId, r.siteId);
       }
       return;
     }
     if (open) {
       if (open.detail.join() !== pending.join()) {
         await tx.notice.update({ where: { id: open.id }, data: { detail: pending } });
+        this.changed(r.companyId, r.siteId);
       }
       return;
     }
@@ -112,7 +123,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
-    this.notify(r.companyId);
+    this.notify(r.companyId, r.siteId);
   }
 
   /** Aviso de una justificación nueva. */
@@ -130,7 +141,7 @@ export class NoticeService {
         createdAt: j.submittedAt,
       },
     });
-    this.notify(j.companyId);
+    this.notify(j.companyId, j.siteId);
   }
 
   /** Aviso de una disputa (ADR 0019): el pendiente de la justificación queda atendido y se abre este. */
@@ -154,7 +165,7 @@ export class NoticeService {
         createdAt: j.disputedAt,
       },
     });
-    this.notify(j.companyId);
+    this.notify(j.companyId, j.siteId);
   }
 
   /** Aviso sin jornada ni justificación: cambio de sede o encargado (ADR 0019), o desacuerdo con una constancia (ADR 0030). */
@@ -181,7 +192,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
-    this.notify(n.companyId);
+    this.notify(n.companyId, n.siteId);
   }
 
   /** Al resolver una justificación, su aviso queda atendido. */
@@ -192,10 +203,12 @@ export class NoticeService {
     now: Date,
     actorId: string,
   ) {
-    await tx.notice.updateMany({
+    const resolved = await tx.notice.updateManyAndReturn({
       where: { companyId, justificationId, readAt: null },
       data: { readAt: now, readBy: actorId },
+      select: { siteId: true },
     });
+    for (const siteId of new Set(resolved.map((n) => n.siteId))) this.changed(companyId, siteId);
   }
 
   /**
@@ -230,7 +243,7 @@ export class NoticeService {
           pushPendingSince: new Date(),
         },
       });
-      this.notify(r.companyId);
+      this.notify(r.companyId, r.siteId);
       return;
     }
     await tx.notice.create({
@@ -245,7 +258,7 @@ export class NoticeService {
         createdAt: now,
       },
     });
-    this.notify(r.companyId);
+    this.notify(r.companyId, r.siteId);
   }
 
   private context() {
@@ -313,6 +326,7 @@ export class NoticeService {
       const data = { readAt: now, readBy: actorId };
       const updated = await tx.notice.updateMany({ where: { id, companyId, readAt: null }, data });
       if (updated.count === 0) return (await tx.notice.findFirst({ where: { id, companyId } }))!;
+      this.changed(companyId, siteId);
       await this.audit.record(tx, companyId, {
         action: 'notice.read',
         targetType: 'notice',

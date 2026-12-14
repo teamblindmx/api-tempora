@@ -8,6 +8,8 @@ export interface Mailer {
   sendInvitationEmail(to: string, url: string): Promise<void>;
   /** Enlace para crear una contraseña nueva (recuperar la contraseña). */
   sendPasswordResetEmail(to: string, url: string): Promise<void>;
+  /** Al correo actual: aprobar que la cuenta cambie a otro correo (ADR 0034). */
+  sendEmailChangeApproval(to: string, url: string): Promise<void>;
 }
 
 /** Un canal de solo texto (SMS). */
@@ -46,6 +48,9 @@ export const consoleMailer: Mailer = {
   },
   async sendPasswordResetEmail(to, url) {
     console.info(`[correo de desarrollo] Recuperar contraseña de ${to}: ${url}`);
+  },
+  async sendEmailChangeApproval(to, url) {
+    console.info(`[correo de desarrollo] Aprobar el cambio de correo de ${to}: ${url}`);
   },
 };
 

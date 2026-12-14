@@ -68,5 +68,6 @@ export function resendMailer(options: ResendOptions): Mailer {
     sendVerificationEmail: (to, link) => send(to, emailText.verification(link)),
     sendInvitationEmail: (to, link) => send(to, emailText.invitation(link)),
     sendPasswordResetEmail: (to, link) => send(to, emailText.passwordReset(link)),
+    sendEmailChangeApproval: (to, link) => send(to, emailText.emailChangeApproval(link)),
   };
 }

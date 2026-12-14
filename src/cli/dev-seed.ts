@@ -54,6 +54,7 @@ const auth = await createAuth(config, {
     async sendVerificationEmail() {},
     async sendInvitationEmail() {},
     async sendPasswordResetEmail() {},
+    async sendEmailChangeApproval() {},
   },
   phone: { async send() {} },
 });

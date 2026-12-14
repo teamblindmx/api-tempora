@@ -31,6 +31,7 @@ import { calendarStatus, type DayStatus, minutesAfterStart, monthDays, summarize
 import { addDays, localDate, scheduledEnd, type Shift } from './rules/workday.js';
 import { dayInfo } from './rules/calendar.js';
 import { dayOf, daysOf, restDaysOf, siteFor } from './work-calendar.js';
+import { LiveEvents } from '../live/live-events.service.js';
 import { OvertimeWeekService } from './overtime-week.service.js';
 
 const STATUS_ORDER: Record<DayStatus, number> = {
@@ -65,6 +66,7 @@ export class LeaderService {
     private readonly overtimeWeek: OvertimeWeekService,
     private readonly cls: ClsService<RequestContext>,
     private readonly clock: Clock,
+    private readonly live: LiveEvents,
   ) {}
 
   private context() {
@@ -252,6 +254,7 @@ export class LeaderService {
           workday: info.workday,
           codeExpired: false,
         });
+        this.live.changed(companyId, siteId, 'attendance');
         const record = await tx.attendanceRecord.create({
           data: {
             companyId,
@@ -359,6 +362,7 @@ export class LeaderService {
         checkOutBy: actorId,
         checkOutComment: comment,
       };
+      this.live.changed(companyId, siteId, 'attendance');
       const updated = await tx.attendanceRecord.updateMany({
         where: { id: open.id, companyId, checkOutAt: null },
         data,
