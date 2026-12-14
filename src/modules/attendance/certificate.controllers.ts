@@ -8,6 +8,7 @@ import {
   CertificateDto,
   CertificateQueryDto,
   ConformityBodyDto,
+  IssuedCertificatesDto,
   MyCertificateQueryDto,
   MyCertificatesDto,
 } from './attendance.schemas.js';
@@ -60,6 +61,22 @@ class CertificateController {
   @CertificateDocs()
   async company(@Param('companyId') _companyId: string, @Query() q: CertificateQueryDto) {
     return pdf(await this.certificates.issue(q.from, q.to, q.userId));
+  }
+
+  /** Las emitidas en la compañía (las 50 más recientes), con la conformidad de cada trabajador. */
+  @Get('companies/:companyId/record-certificates')
+  @RequirePermission(PERMISSIONS.reportExport, { company: 'companyId' })
+  @ZodResponse({ type: IssuedCertificatesDto })
+  companyIssued(@Param('companyId') _companyId: string) {
+    return this.certificates.issued();
+  }
+
+  /** Lo mismo en un negocio: las de ese negocio o de sus sedes. */
+  @Get('businesses/:businessId/record-certificates')
+  @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
+  @ZodResponse({ type: IssuedCertificatesDto })
+  businessIssued(@Param('businessId') _businessId: string) {
+    return this.certificates.issued();
   }
 
   /** Datos y huella de una constancia por su folio, para comprobar un archivo ("Verificar constancia"). */

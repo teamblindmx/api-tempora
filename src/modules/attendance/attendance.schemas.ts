@@ -1121,6 +1121,15 @@ export const CertificateSchema = z.object({
 });
 export class CertificateDto extends createZodDto(CertificateSchema) {}
 
+/** Las constancias emitidas en la compañía o el negocio, de la más reciente a la más vieja. */
+export class IssuedCertificatesDto extends createZodDto(
+  z.object({
+    items: z.array(CertificateSchema),
+    /** Hay más viejas que no caben en la lista. */
+    hasMore: z.boolean(),
+  }),
+) {}
+
 export class MyCertificatesDto extends createZodDto(
   z.object({
     items: z.array(CertificateSchema),

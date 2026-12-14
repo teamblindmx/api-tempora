@@ -317,3 +317,23 @@ describe('Mi constancia y conformidad', () => {
     await binary(as(t, hr).get(company(`/attendance/certificate?${RANGE}`))).expect(200);
   });
 });
+
+describe('Constancias emitidas', () => {
+  it('RH ve todas, de la más reciente a la más vieja, con la conformidad; otra compañía y el líder no', async () => {
+    const res = await as(t, hr).get(company('/record-certificates')).expect(200);
+    const items = res.body.items as { folio: string; scopeType: string; conformity: unknown }[];
+    expect(res.body.hasMore).toBe(false);
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    const numbers = items.map((i) => Number(i.folio.slice(4)));
+    expect(numbers).toEqual([...numbers].sort((a, b) => b - a));
+    expect(items.map((i) => i.scopeType)).toEqual(expect.arrayContaining(['company', 'site', 'self']));
+    const answers = items.filter((i) => i.scopeType === 'self' && i.conformity).map((i) => i.conformity);
+    expect(answers).toEqual(expect.arrayContaining([expect.objectContaining({ agrees: false })]));
+
+    await as(t, x.leaderA1).get(company('/record-certificates')).expect(403);
+    const other = await as(t, x.adminB)
+      .get(`/api/v1/companies/${x.companyB.id}/record-certificates`)
+      .expect(200);
+    expect(other.body.items).toEqual([]);
+  });
+});

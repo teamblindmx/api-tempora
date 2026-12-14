@@ -39,6 +39,8 @@ const STATUS_LABEL = {
 const DEFAULT_TZ = 'America/Mexico_City';
 /** Constancias propias que muestra "Mi constancia". */
 const MINE_MAX = 50;
+/** Cuántas emitidas lista el gestor. */
+const ISSUED_MAX = 50;
 
 const asScope = (s: string): ScopeType =>
   s === 'site' || s === 'business' || s === 'company' || s === 'self' ? s : 'company';
@@ -459,6 +461,41 @@ export class CertificateService {
       }
       throw e;
     }
+  }
+
+  /**
+   * Las constancias emitidas, de la más reciente a la más vieja: las del patrón y las que pidió cada
+   * trabajador, con su conformidad. En una ruta de negocio, solo las de ese negocio o de sus sedes.
+   */
+  async issued(): Promise<{ items: Certificate[]; hasMore: boolean }> {
+    const businessId = this.cls.get('businessId');
+    const rows = await this.db.run(async (tx, companyId) => {
+      let where: Prisma.RecordCertificateWhereInput = { companyId };
+      if (businessId) {
+        const sites = await tx.site.findMany({ where: { companyId, businessId }, select: { id: true } });
+        where = {
+          companyId,
+          OR: [
+            { scopeType: 'business', scopeId: businessId },
+            { scopeType: { in: ['site', 'self'] }, scopeId: { in: sites.map((s) => s.id) } },
+          ],
+        };
+      }
+      return tx.recordCertificate.findMany({
+        where,
+        include: { conformity: true },
+        orderBy: { number: 'desc' },
+        take: ISSUED_MAX + 1,
+      });
+    });
+    const page = rows.slice(0, ISSUED_MAX);
+    const people = await this.people.people([
+      ...new Set(page.flatMap((r) => [r.issuedBy, ...(r.userId ? [r.userId] : [])])),
+    ]);
+    return {
+      items: page.map((r) => this.toDto(r, r.conformity, people)),
+      hasMore: rows.length > ISSUED_MAX,
+    };
   }
 
   /**
