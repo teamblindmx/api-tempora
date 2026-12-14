@@ -277,8 +277,8 @@ export async function createTenants(t: TestApp): Promise<Tenants> {
   const adminB = await createUser(t, 'adminB');
   const leaderA1 = await createUser(t, 'leaderA1');
   const workerA1 = await createUser(t, 'workerA1');
-  await assign(adminA, 'company-admin', { type: 'company', id: companyA.id });
-  await assign(adminB, 'company-admin', { type: 'company', id: companyB.id });
+  await assign(adminA, 'owner', { type: 'company', id: companyA.id });
+  await assign(adminB, 'owner', { type: 'company', id: companyB.id });
   await assign(leaderA1, 'leader', { type: 'site', id: siteA1.id });
   await assign(workerA1, 'worker', { type: 'site', id: siteA1.id });
   return { owner, companyA, companyB, siteA1, siteA2, siteB1, adminA, adminB, leaderA1, workerA1, roleId };

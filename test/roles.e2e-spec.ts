@@ -45,33 +45,50 @@ afterAll(async () => {
 });
 
 describe('Roles asignables', () => {
-  it('el administrador de compañía recibe los roles de menor a mayor autoridad, con su id', async () => {
-    const r = await as(t, x.adminA).get(`/api/v1/companies/${x.companyA.id}/assignable-roles`).expect(200);
-    const keys = keysOf(r.body.items);
-    expect(keys.slice(0, 2)).toEqual(['worker', 'leader']);
-    expect(keys).toEqual(expect.arrayContaining(['hr', 'business-admin', 'company-admin']));
-    // El encargado se designa en su propia ruta y el propietario solo lo cambia la plataforma.
-    expect(keys).not.toContain('acting-leader');
-    expect(keys).not.toContain('owner');
-    for (const item of r.body.items as Item[]) {
-      expect(item.id).toBe(x.roleId(item.key as Parameters<Tenants['roleId']>[0]));
-      expect(item.name).toBeTruthy();
-    }
-    expect(r.body.items[0]).toMatchObject({ key: 'worker', grantLevel: 'site' });
-  });
-
-  it('el administrador de negocio ofrece menos roles que el de compañía, en su negocio y sus sedes', async () => {
+  it('el propietario ofrece cada rol en su nivel: en el negocio, administrador y RH; en la sede, líder y trabajador', async () => {
     const company = await as(t, x.adminA)
       .get(`/api/v1/companies/${x.companyA.id}/assignable-roles`)
       .expect(200);
+    // En la compañía solo existe el propietario, y a él solo lo cambia la plataforma (ADR 0033).
+    expect(company.body.items).toEqual([]);
+    const business = await as(t, x.adminA)
+      .get(`/api/v1/businesses/${businessId}/assignable-roles`)
+      .expect(200);
+    expect(keysOf(business.body.items).toSorted()).toEqual(['business-admin', 'hr']);
+    const site = await as(t, x.adminA).get(`/api/v1/sites/${businessSiteId}/assignable-roles`).expect(200);
+    expect(keysOf(site.body.items)).toEqual(['worker', 'leader']);
+    for (const item of [...business.body.items, ...site.body.items] as Item[]) {
+      expect(item.id).toBe(x.roleId(item.key as Parameters<Tenants['roleId']>[0]));
+      expect(item.name).toBeTruthy();
+    }
+    expect(site.body.items[0]).toMatchObject({ key: 'worker', grantLevel: 'site' });
+    expect(business.body.items[0]).toMatchObject({ grantLevel: 'company' });
+  });
+
+  it('el administrador de negocio no nombra a otro administrador ni a RH; en sus sedes, líder y trabajador', async () => {
     const business = await as(t, bizAdmin)
       .get(`/api/v1/businesses/${businessId}/assignable-roles`)
       .expect(200);
+    expect(business.body.items).toEqual([]);
     const site = await as(t, bizAdmin).get(`/api/v1/sites/${businessSiteId}/assignable-roles`).expect(200);
-    expect(keysOf(business.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
-    expect(keysOf(business.body.items)).not.toContain('company-admin');
-    expect(keysOf(business.body.items).length).toBeLessThanOrEqual(keysOf(company.body.items).length);
-    expect(keysOf(site.body.items)).toEqual(expect.arrayContaining(['worker', 'leader']));
+    expect(keysOf(site.body.items)).toEqual(['worker', 'leader']);
+    const denied = await as(t, bizAdmin).post('/api/auth/axeda/invitation/create', {
+      email: 'otro.admin@example.com',
+      scope: { type: 'business', id: businessId },
+      roleIds: [x.roleId('business-admin')],
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('TEMPORA_GRANT_FORBIDDEN');
+  });
+
+  it('un rol solo se da en su nivel: un líder no se nombra en el negocio', async () => {
+    const r = await as(t, x.adminA).post('/api/auth/axeda/invitation/create', {
+      email: 'lider.en.negocio@example.com',
+      scope: { type: 'business', id: businessId },
+      roleIds: [x.roleId('leader')],
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('TEMPORA_ROLE_PLACE');
   });
 
   it('el líder solo puede ofrecer trabajador en su sede (nunca líder ni administrador)', async () => {

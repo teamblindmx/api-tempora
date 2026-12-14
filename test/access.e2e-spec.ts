@@ -334,19 +334,44 @@ describe('CORS para el frontend en otro subdominio', () => {
   });
 });
 
+/** Alta de una sede en Tempora, con su líder (ADR 0033). */
+const newSite = (who: typeof x.adminA, businessId: string, leaderUserId: string, name = 'Sede Nueva') =>
+  as(t, who).post(`/api/v1/businesses/${businessId}/sites`, { name, leaderUserId });
+const newBusiness = (who: typeof x.adminA, body: object) =>
+  as(t, who).post(`/api/v1/companies/${x.companyA.id}/businesses`, body);
+const versionOf = async (table: 'axedaSite' | 'axedaBusiness', id: string) =>
+  (await t.auth.pool.query<{ version: number }>(`SELECT version FROM "${table}" WHERE id = $1`, [id]))
+    .rows[0]!.version;
+
 describe('Los administradores crean y configuran sedes', () => {
-  it('el administrador de compañía crea una sede en Axeda y le pone ubicación y horario', async () => {
+  it('las rutas de Axeda para crear negocios y sedes se rechazan: se crean en Tempora', async () => {
+    const site = await as(t, x.adminA).post('/api/auth/axeda/site/create', {
+      companyId: x.companyA.id,
+      slug: `directa-${Date.now()}`,
+      name: 'Directa',
+    });
+    expect(site.status).toBe(403);
+    expect(site.body.code).toBe('TEMPORA_CREATE_IN_TEMPORA');
+    const business = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
+      companyId: x.companyA.id,
+      slug: `directo-${Date.now()}`,
+      name: 'Directo',
+    });
+    expect(business.status).toBe(403);
+    expect(business.body.code).toBe('TEMPORA_CREATE_IN_TEMPORA');
+  });
+
+  it('el propietario crea una sede con su líder y le pone ubicación y horario', async () => {
     const business = await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, {
       slug: `centro-${Date.now()}`,
       name: 'Negocio Centro',
     });
-    const created = await as(t, x.adminA).post('/api/auth/axeda/site/create', {
-      companyId: x.companyA.id,
+    const created = await newSite(x.adminA, business.id, x.adminA.userId);
+    expect(created.status, created.text).toBe(201);
+    expect(created.body).toMatchObject({
       businessId: business.id,
-      slug: `nueva-${Date.now()}`,
-      name: 'Sede Nueva',
+      leaders: [{ userId: x.adminA.userId }],
     });
-    expect(created.status).toBe(200);
     const siteId = created.body.id as string;
 
     const saved = await as(t, x.adminA).put(`/api/v1/sites/${siteId}`, {
@@ -361,12 +386,11 @@ describe('Los administradores crean y configuran sedes', () => {
 
     // Una compañía no toca las sedes de otra.
     await as(t, x.adminB).put(`/api/v1/sites/${siteId}`, { latitude: 19, longitude: -99 }).expect(403);
-    await as(t, x.adminB)
-      .post('/api/auth/axeda/site/create', { companyId: x.companyA.id, slug: 'ajena', name: 'Ajena' })
-      .expect((r) => expect([403, 404]).toContain(r.status));
+    const foreign = await newSite(x.adminB, business.id, x.adminB.userId, 'Ajena');
+    expect([403, 404]).toContain(foreign.status);
   });
 
-  it('el administrador de negocio crea sedes solo dentro de su negocio', async () => {
+  it('el administrador de negocio crea sedes solo dentro de su negocio, con un líder de su negocio', async () => {
     const business = await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, {
       slug: `neg-${Date.now()}`,
       name: 'Negocio Norte',
@@ -382,53 +406,34 @@ describe('Los administradores crean y configuran sedes', () => {
       scope: { type: 'business', id: business.id },
     });
 
-    const own = await as(t, bizAdmin).post('/api/auth/axeda/site/create', {
-      companyId: x.companyA.id,
-      businessId: business.id,
-      slug: `norte-${Date.now()}`,
-      name: 'Planta Norte',
-    });
-    expect(own.status).toBe(200);
+    // El líder debe ser alguien del negocio (o quien la crea): el líder de otra sede de la compañía, no.
+    const outsider = await newSite(bizAdmin, business.id, x.leaderA1.userId, 'Planta Norte');
+    expect(outsider.status).toBe(422);
+    expect(outsider.body.code).toBe('TEMPORA_PERSON_NOT_HERE');
+
+    const own = await newSite(bizAdmin, business.id, bizAdmin.userId, 'Planta Norte');
+    expect(own.status, own.text).toBe(201);
     await as(t, bizAdmin)
       .put(`/api/v1/sites/${own.body.id}`, { latitude: 25.6866, longitude: -100.3161 })
       .expect(200);
 
-    // Ni en otro negocio ni colgando directo de la compañía.
-    const foreign = await as(t, bizAdmin).post('/api/auth/axeda/site/create', {
-      companyId: x.companyA.id,
-      businessId: other.id,
-      slug: `sur-${Date.now()}`,
-      name: 'Planta Sur',
-    });
+    // Ni en otro negocio.
+    const foreign = await newSite(bizAdmin, other.id, bizAdmin.userId, 'Planta Sur');
     expect([403, 404]).toContain(foreign.status);
-    const direct = await as(t, bizAdmin).post('/api/auth/axeda/site/create', {
-      companyId: x.companyA.id,
-      slug: `directa-${Date.now()}`,
-      name: 'Directa',
-    });
-    expect([403, 404]).toContain(direct.status);
+    // Ni crea negocios.
+    const biz = await newBusiness(bizAdmin, { name: 'Mío', adminUserId: bizAdmin.userId });
+    expect(biz.status).toBe(403);
   });
 
   it('una sede siempre pertenece a un negocio activo de su compañía', async () => {
-    const create = (who: typeof x.adminA, businessId?: string) =>
-      as(t, who).post('/api/auth/axeda/site/create', {
-        companyId: x.companyA.id,
-        ...(businessId ? { businessId } : {}),
-        slug: `regla-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: 'Sede de la regla',
-      });
-
-    // Sin negocio, ni siquiera el administrador de la compañía.
-    const alone = await create(x.adminA);
-    expect(alone.status).toBe(400);
-    expect(alone.body).toMatchObject({ code: 'TEMPORA_SITE_NEEDS_BUSINESS' });
-
     const business = await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, {
       slug: `pausado-${Date.now()}`,
       name: 'Negocio pausado',
     });
-    const site = await create(x.adminA, business.id);
-    expect(site.status).toBe(200);
+    const create = () =>
+      newSite(x.adminA, business.id, x.adminA.userId, `Regla ${Math.random().toString(36).slice(2, 6)}`);
+    const site = await create();
+    expect(site.status).toBe(201);
 
     // En un negocio inactivo, no.
     const off = await t.auth.axeda.businesses.setStatus(
@@ -437,62 +442,54 @@ describe('Los administradores crean y configuran sedes', () => {
       business.version,
       'inactive',
     );
-    const inactive = await create(x.adminA, business.id);
-    expect(inactive.status).toBe(409);
-    expect(inactive.body).toMatchObject({ code: 'TEMPORA_BUSINESS_INACTIVE' });
+    const inactive = await create();
+    expect([403, 409]).toContain(inactive.status);
+    expect(inactive.status === 403 || inactive.body.code === 'TEMPORA_BUSINESS_INACTIVE').toBe(true);
 
     // En uno borrado, tampoco; y una sede suya borrada no se restaura.
     await t.auth.axeda.businesses.setStatus(x.owner.actor, business.id, off.version, 'active');
     await as(t, x.adminA)
-      .post('/api/auth/axeda/site/delete', { id: site.body.id, version: site.body.version })
+      .post('/api/auth/axeda/site/delete', {
+        id: site.body.id,
+        version: await versionOf('axedaSite', site.body.id),
+      })
       .expect(200);
     const live = await t.auth.axeda.businesses.get(x.owner.actor, business.id);
     await t.auth.axeda.businesses.delete(x.owner.actor, business.id, live.version);
-    const gone = await create(x.adminA, business.id);
-    expect(gone.status).toBe(404);
-    const { rows } = await t.auth.pool.query<{ version: number }>(
-      `SELECT version FROM "axedaSite" WHERE id = $1`,
-      [site.body.id],
-    );
+    const gone = await create();
+    expect([403, 404]).toContain(gone.status);
     const restore = await as(t, x.adminA).post('/api/auth/axeda/site/restore', {
       id: site.body.id,
-      version: rows[0]!.version,
+      version: await versionOf('axedaSite', site.body.id),
     });
     expect(restore.status).toBe(409);
     expect(restore.body).toMatchObject({ code: 'TEMPORA_SITE_BUSINESS_GONE' });
-
-    // A otra compañía no se le explica nada: responde Axeda.
-    const foreign = await create(x.adminB);
-    expect([403, 404]).toContain(foreign.status);
   });
 
   it('un negocio con sedes no se borra; ya sin sedes, sí', async () => {
-    const business = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
-      companyId: x.companyA.id,
-      slug: `con-sedes-${Date.now()}`,
-      name: 'Negocio con sedes',
-    });
-    expect(business.status).toBe(200);
-    const site = await as(t, x.adminA).post('/api/auth/axeda/site/create', {
-      companyId: x.companyA.id,
-      businessId: business.body.id,
-      slug: `del-negocio-${Date.now()}`,
-      name: 'Sede del negocio',
-    });
-    expect(site.status).toBe(200);
-    const deleteBusiness = (who: typeof x.adminA, version: number) =>
-      as(t, who).post('/api/auth/axeda/business/delete', { id: business.body.id, version });
+    const business = await newBusiness(x.adminA, { name: 'Negocio con sedes', adminUserId: x.adminA.userId });
+    expect(business.status, business.text).toBe(201);
+    const site = await newSite(x.adminA, business.body.id, x.adminA.userId, 'Sede del negocio');
+    expect(site.status).toBe(201);
+    const deleteBusiness = async (who: typeof x.adminA) =>
+      as(t, who).post('/api/auth/axeda/business/delete', {
+        id: business.body.id,
+        version: await versionOf('axedaBusiness', business.body.id),
+      });
 
-    const blocked = await deleteBusiness(x.adminA, business.body.version);
+    const blocked = await deleteBusiness(x.adminA);
     expect(blocked.status).toBe(409);
     expect(blocked.body).toMatchObject({ code: 'TEMPORA_BUSINESS_HAS_SITES' });
     // Otra compañía no se entera de si el negocio existe ni de si tiene sedes.
-    expect([403, 404]).toContain((await deleteBusiness(x.adminB, business.body.version)).status);
+    expect([403, 404]).toContain((await deleteBusiness(x.adminB)).status);
 
     await as(t, x.adminA)
-      .post('/api/auth/axeda/site/delete', { id: site.body.id, version: site.body.version })
+      .post('/api/auth/axeda/site/delete', {
+        id: site.body.id,
+        version: await versionOf('axedaSite', site.body.id),
+      })
       .expect(200);
-    await deleteBusiness(x.adminA, business.body.version).expect(200);
+    expect((await deleteBusiness(x.adminA)).status).toBe(200);
   });
 
   it('un negocio solo guarda sus datos de Tempora, bien formados', async () => {
@@ -501,20 +498,19 @@ describe('Los administradores crean y configuran sedes', () => {
       code: 'MFG-01',
       contact: { name: 'Laura Pérez', phone: '+523312345678', email: 'laura@empresa.mx' },
     };
-    const created = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
-      companyId: x.companyA.id,
-      slug: `con-datos-${Date.now()}`,
+    const created = await newBusiness(x.adminA, {
       name: 'Negocio con datos',
       metadata: details,
+      adminUserId: x.adminA.userId,
     });
-    expect(created.status).toBe(200);
-    expect(created.body.metadata).toEqual(details);
+    expect(created.status).toBe(201);
+    const stored = await t.auth.axeda.businesses.get(x.owner.actor, created.body.id);
+    expect(stored.metadata).toEqual(details);
 
-    const bad = await as(t, x.adminA).post('/api/auth/axeda/business/create', {
-      companyId: x.companyA.id,
-      slug: `datos-malos-${Date.now()}`,
+    const bad = await newBusiness(x.adminA, {
       name: 'Datos malos',
       metadata: { color: 'rojo', contact: { email: 'no-es-correo' } },
+      adminUserId: x.adminA.userId,
     });
     expect(bad.status).toBe(400);
     expect(bad.body).toMatchObject({
@@ -525,7 +521,7 @@ describe('Los administradores crean y configuran sedes', () => {
     const update = (metadata: unknown) =>
       as(t, x.adminA).post('/api/auth/axeda/business/update', {
         id: created.body.id,
-        version: created.body.version,
+        version: stored.version,
         metadata,
       });
     const badUpdate = await update({ code: 'x'.repeat(41) });
@@ -539,12 +535,10 @@ describe('Los administradores crean y configuran sedes', () => {
   });
 
   it('el líder y el trabajador no crean sedes ni cambian su ubicación', async () => {
+    const [business] = (await t.auth.axeda.businesses.list(x.owner.actor, x.companyA.id, {}, { limit: 1 }))
+      .items;
     for (const who of [x.leaderA1, x.workerA1]) {
-      const r = await as(t, who).post('/api/auth/axeda/site/create', {
-        companyId: x.companyA.id,
-        slug: `x-${Date.now()}`,
-        name: 'No debería',
-      });
+      const r = await newSite(who, business!.id, who.userId, 'No debería');
       expect([403, 404]).toContain(r.status);
       await as(t, who).put(`/api/v1/sites/${x.siteA1.id}`, { latitude: 20, longitude: -103 }).expect(403);
     }

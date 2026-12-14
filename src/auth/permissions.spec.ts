@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GRANT_POLICY, PERMISSIONS, ROLES } from './permissions.js';
+import { GRANT_POLICY, PERMISSIONS, ROLE_PLACES, ROLES } from './permissions.js';
 
 describe('roles', () => {
-  it('hay siete roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
+  it('hay seis roles de Tempora (el dueño de la plataforma es el administrador global de Axeda)', () => {
     expect(Object.keys(ROLES).toSorted()).toEqual([
       'acting-leader',
       'business-admin',
-      'company-admin',
       'hr',
       'leader',
       'owner',
@@ -16,10 +15,9 @@ describe('roles', () => {
 
   it('solo el propietario paga la suscripción y solo la plataforma lo otorga (ADR 0022)', () => {
     const owner: readonly string[] = ROLES.owner.permissions;
-    const admin: readonly string[] = ROLES['company-admin'].permissions;
+    const admin: readonly string[] = ROLES['business-admin'].permissions;
     expect(owner).toContain('subscription:manage');
     expect(admin).not.toContain('subscription:manage');
-    expect(admin).toContain('subscription:read');
     for (const p of admin) expect(owner, p).toContain(p);
     expect(ROLES['business-admin'].permissions as readonly string[]).not.toContain('subscription:read');
     expect(GRANT_POLICY.owner).toBe('global');
@@ -71,5 +69,28 @@ describe('roles', () => {
 
   it('todo rol tiene una regla de quién lo otorga', () => {
     expect(Object.keys(GRANT_POLICY).toSorted()).toEqual(Object.keys(ROLES).toSorted());
+    expect(Object.keys(ROLE_PLACES).toSorted()).toEqual(Object.keys(ROLES).toSorted());
+  });
+});
+
+describe('jerarquía (ADR 0033)', () => {
+  it('cada rol vive en su nivel y lo otorga o lo quita solo un nivel más alto', () => {
+    expect(ROLE_PLACES).toEqual({
+      owner: ['company'],
+      'business-admin': ['business'],
+      hr: ['business'],
+      leader: ['site'],
+      worker: ['site'],
+      'acting-leader': ['site'],
+    });
+    // El trabajador y el encargado son de la sede y los nombra el líder, que también es de la sede.
+    expect(GRANT_POLICY).toEqual({
+      owner: 'global',
+      'business-admin': 'company',
+      hr: 'company',
+      leader: 'business',
+      worker: 'site',
+      'acting-leader': 'site',
+    });
   });
 });

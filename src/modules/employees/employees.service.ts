@@ -4,6 +4,8 @@ import { isAxedaError } from '@teamblind/axeda-core';
 import { ClsService } from 'nestjs-cls';
 import { AUTH, type AuthService } from '../../auth/auth.js';
 import { canGrant, grantorLevel } from '../../auth/grant-policy.js';
+import { ROLE_PLACES } from '../../auth/permissions.js';
+import { HEADLESS_CODE, headlessMessage, placeLeftWithoutHead } from '../../auth/place-heads.js';
 import { Clock } from '../../common/clock.js';
 import { APP_CONFIG, type AppConfig, appUrl } from '../../config/config.js';
 import { TenantDb } from '../../database/tenant-db.service.js';
@@ -65,17 +67,31 @@ const auditSummary = (a: StaffAssignment) => ({
 });
 
 /**
- * En qué lugares tiene sentido cada rol (el mismo criterio que usa el formulario de invitaciones). Quien lo
- * pide puede tener más autoridad, pero un administrador de negocio en una sede no tiene sentido. Un rol que
- * Tempora no declara (creado a mano en Axeda) no se cambia por aquí.
+ * En qué lugares se da cada rol (ROLE_PLACES, ADR 0033). El propietario y el encargado no se cambian por
+ * aquí, ni un rol que Tempora no declara (creado a mano en Axeda).
  */
 const PLACES_BY_ROLE: Record<string, readonly StaffScopeType[]> = {
-  worker: ['site'],
-  leader: ['site'],
-  hr: ['business', 'company'],
-  'business-admin': ['business', 'company'],
-  'company-admin': ['company'],
+  worker: ROLE_PLACES.worker,
+  leader: ROLE_PLACES.leader,
+  hr: ROLE_PLACES.hr,
+  'business-admin': ROLE_PLACES['business-admin'],
 };
+
+/** Un negocio sin administrador o una sede sin líder no se permiten (ADR 0033). */
+async function mustKeepHeads(pool: AuthService['pool'], assignmentIds: readonly string[]) {
+  const headless = await placeLeftWithoutHead(pool, assignmentIds);
+  if (headless) {
+    throw new HttpException(
+      {
+        statusCode: HttpStatus.CONFLICT,
+        code: HEADLESS_CODE,
+        message: headlessMessage(headless),
+        details: headless,
+      },
+      HttpStatus.CONFLICT,
+    );
+  }
+}
 
 /** Los campos que sí se mandaron (undefined = no tocar; null = borrar). */
 const provided = (input: EmployeeProfileInput) =>
@@ -219,12 +235,21 @@ export class EmployeesService {
     const scopes = await axeda.scopesFor({ userId: actor.userId }, 'axeda:assignment:manage');
     const revoked: StaffAssignment[] = [];
     const skipped: { assignment: StaffAssignment; reason: 'not-allowed' | 'already-revoked' }[] = [];
+    const allowed: StaffAssignment[] = [];
     for (const a of assignments) {
       const target = await axeda.resolveTarget({ type: a.scopeType, id: a.scopeId });
       if (!target || !canGrant(grantorLevel(scopes, target), [a.roleKey])) {
         skipped.push({ assignment: a, reason: 'not-allowed' });
-        continue;
+      } else {
+        allowed.push(a);
       }
+    }
+    // Si es el administrador de un negocio o el líder de una sede, primero se nombra a otro.
+    await mustKeepHeads(
+      this.auth.pool,
+      allowed.map((a) => a.assignmentId),
+    );
+    for (const a of allowed) {
       try {
         await axeda.assignments.revoke(actor, a.assignmentId);
         revoked.push(a);
@@ -331,6 +356,8 @@ export class EmployeesService {
         'No puedes cambiar el rol de esta persona',
       );
     }
+
+    await mustKeepHeads(pool, [current.assignmentId]);
 
     let createdId: string | null = null;
     try {

@@ -19,7 +19,7 @@
   "holidayYears": [2026, 2027],
   "invitationTtlHours": 168,
   "people": [
-    { "email": "rh@example.com", "role": "company-admin" },
+    { "email": "admin@example.com", "role": "business-admin" },
     { "phoneNumber": "+5213300000001", "role": "leader" },
     { "phoneNumber": "+5213300000002", "role": "worker" },
     { "phoneNumber": "+5213300000003", "role": "worker" }

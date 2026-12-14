@@ -38,11 +38,16 @@ describe('canGrant', () => {
     expect(canGrant('site', ['acting-leader'])).toBe(true);
     expect(canGrant('site', ['leader'])).toBe(false);
     expect(canGrant('site', ['worker', 'leader'])).toBe(false);
-    expect(canGrant('site', ['company-admin'])).toBe(false);
+    expect(canGrant('site', ['business-admin'])).toBe(false);
   });
-  it('un administrador de negocio otorga hasta líder y administrador de negocio', () => {
-    expect(canGrant('business', ['leader', 'business-admin'])).toBe(true);
-    expect(canGrant('business', ['company-admin'])).toBe(false);
+  it('un administrador de negocio otorga hasta líder, pero no a otro administrador ni a RH (ADR 0033)', () => {
+    expect(canGrant('business', ['leader', 'worker'])).toBe(true);
+    expect(canGrant('business', ['business-admin'])).toBe(false);
+    expect(canGrant('business', ['hr'])).toBe(false);
+  });
+  it('el propietario (compañía) otorga administrador de negocio y RH; a él solo la plataforma', () => {
+    expect(canGrant('company', ['business-admin', 'hr', 'leader'])).toBe(true);
+    expect(canGrant('company', ['owner'])).toBe(false);
   });
   it('un rol desconocido exige nivel de compañía', () => {
     expect(canGrant('business', ['rol-a-mano'])).toBe(false);

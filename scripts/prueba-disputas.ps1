@@ -91,7 +91,7 @@ $mty = Call Post '/api/auth/axeda/site/create' $admin @{ companyId = $company.id
 $roles = (Call Get '/api/auth/axeda/role/list?limit=100' $admin).items
 $role = @{}; foreach ($r in $roles) { $role[$r.key] = $r.id }
 Call Post '/api/auth/axeda/assignment/create' $admin @{
-  userId = $adminId; roleId = $role['company-admin']; scope = @{ type = 'company'; id = $company.id }
+  userId = $adminId; roleId = $role['owner']; scope = @{ type = 'company'; id = $company.id }
 } | Out-Null
 foreach ($s in @($gdl, $mty)) {
   Call Put "/sites/$($s.id)" $admin @{

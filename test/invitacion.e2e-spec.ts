@@ -112,7 +112,7 @@ describe('La pantalla del enlace de la invitación (ADR 0028)', () => {
 
   it('por correo con cuenta: no crea otra, pide iniciar sesión', async () => {
     const email = x.workerA1.email;
-    await invite(x.adminA, { email }, 'hr');
+    await invite(x.adminA, { email }, 'leader');
     const token = tokenIn(await waitFor(t.outbox, email));
     expect((await preview(token).expect(200)).body.hasAccount).toBe(true);
     const r = await signUp({ token, name: 'Otra', password: PASSWORD });

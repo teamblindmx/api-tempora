@@ -22,7 +22,8 @@ import { mailerFromConfig } from './mail/from-config.js';
 import type { Mailer, PhoneChannel, PhoneSender } from './messaging.js';
 import { phoneFromConfig } from './sms/from-config.js';
 import type { PushSender } from '../modules/push/push.sender.js';
-import { PERMISSION_CATALOG, ROLES } from './permissions.js';
+import { PERMISSION_CATALOG, ROLE_PLACES, ROLES } from './permissions.js';
+import { HEADLESS_CODE, headlessMessage, placeLeftWithoutHead } from './place-heads.js';
 import { verificationLink } from './verification-link.js';
 import { decideAccess, fitsLimit, LIMITS, limitOf } from '../platform/entitlements.js';
 import {
@@ -85,6 +86,16 @@ const GRANT_ROUTES = {
   '/axeda/invitation/create': 'axeda:invitation:manage',
 } as const;
 const ACTING_LEADER = 'acting-leader';
+
+/**
+ * Un negocio nace con su administrador y una sede con su líder (ADR 0033): se crean en Tempora
+ * (`POST /companies/:companyId/businesses`, `POST /businesses/:businessId/sites`), que lo hace en un paso.
+ */
+const CREATE_IN_TEMPORA: Record<string, string> = {
+  '/axeda/business/create':
+    'Los negocios se crean en POST /api/v1/companies/:companyId/businesses, con su administrador.',
+  '/axeda/site/create': 'Las sedes se crean en POST /api/v1/businesses/:businessId/sites, con su líder.',
+};
 const isGrantRoute = (path: string): path is keyof typeof GRANT_ROUTES => Object.hasOwn(GRANT_ROUTES, path);
 
 /**
@@ -185,13 +196,19 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (Object.hasOwn(CREATE_IN_TEMPORA, ctx.path)) {
+          throw new APIError('FORBIDDEN', {
+            code: 'TEMPORA_CREATE_IN_TEMPORA',
+            message: CREATE_IN_TEMPORA[ctx.path],
+          });
+        }
         await platformRules(pool, config, ctx.path, ctx.body);
         if (ctx.path === '/change-email') {
           const session = await getSessionFromCtx(ctx);
           if (session) emailChangeRule(session.user.email);
           return;
         }
-        if (ctx.path === '/axeda/site/create' || ctx.path === '/axeda/site/restore') {
+        if (ctx.path === '/axeda/site/restore') {
           const session = await getSessionFromCtx(ctx);
           if (session) await siteBusinessRule(pool, instance(), session.user.id, ctx.path, ctx.body);
           return;
@@ -201,7 +218,7 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
           if (session) await businessDeleteRule(pool, instance(), session.user.id, ctx.body);
           return;
         }
-        if (ctx.path === '/axeda/business/create' || ctx.path === '/axeda/business/update') {
+        if (ctx.path === '/axeda/business/update') {
           // Sin sesión responde Axeda (401).
           if (await getSessionFromCtx(ctx)) businessDetailsRule(ctx.body);
           return;
@@ -229,6 +246,25 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
             message: 'No puedes otorgar ni quitar ese rol en este lugar.',
           });
         }
+        const revoking = ctx.path === '/axeda/assignment/revoke';
+        // Cada rol vive en su nivel: el administrador de negocio y RH en un negocio, el líder en una sede.
+        if (!revoking && !rolesFitPlace(grant.roleKeys, grant.scope.type)) {
+          throw new APIError('BAD_REQUEST', {
+            code: 'TEMPORA_ROLE_PLACE',
+            message: 'Ese rol no se da en este lugar.',
+          });
+        }
+        const revokedId = field(ctx.body, 'id');
+        if (revoking && typeof revokedId === 'string') {
+          const headless = await placeLeftWithoutHead(pool, [revokedId]);
+          if (headless) {
+            throw new APIError('CONFLICT', {
+              code: HEADLESS_CODE,
+              message: headlessMessage(headless),
+              details: headless,
+            });
+          }
+        }
         if (target.type !== 'global') {
           await planRulesForGrant(pool, ctx.path, ctx.body, grant, target.companyId);
         }
@@ -236,6 +272,13 @@ export function buildAuthOptions(config: AppConfig, messaging: Messaging = {}) {
     },
   };
   return { options, pool, axedaPlugin };
+}
+
+/** ¿Se puede dar cada uno de estos roles en un lugar de este tipo? (ROLE_PLACES, ADR 0033) */
+export function rolesFitPlace(roleKeys: readonly string[], placeType: string): boolean {
+  const places: Readonly<Record<string, readonly string[]>> = ROLE_PLACES;
+  // Un rol que no declara Tempora se deja a GRANT_POLICY (exige nivel de compañía).
+  return roleKeys.every((key) => !Object.hasOwn(places, key) || (places[key] ?? []).includes(placeType));
 }
 
 /** Un campo del cuerpo de una petición de Axeda (que Axeda valida después). */
@@ -296,7 +339,7 @@ async function companyOfRequest(pool: pg.Pool, path: string, body: unknown) {
  * sedes respeta el acceso de la foto, y crear o restaurar una sede, su límite de sedes. Una compañía sin
  * foto (fuera de la plataforma) no tiene restricciones.
  */
-async function platformRules(pool: pg.Pool, config: AppConfig, path: string, body: unknown) {
+export async function platformRules(pool: pg.Pool, config: AppConfig, path: string, body: unknown) {
   if (path === '/axeda/company/create' && config.GG_URL) {
     throw new APIError('FORBIDDEN', {
       code: 'TEMPORA_COMPANY_VIA_PLATFORM',
@@ -353,7 +396,7 @@ async function businessDeleteRule(pool: pg.Pool, ax: Axeda, userId: string, body
  * se guardan los campos de Tempora, bien formados. No revela nada de la compañía, así que se dice a cualquiera
  * con sesión; quien no puede cambiar el negocio recibe después el 403 o 404 de Axeda si los datos sirven.
  */
-function businessDetailsRule(body: unknown) {
+export function businessDetailsRule(body: unknown) {
   const metadata = field(body, 'metadata');
   if (metadata === undefined) return;
   const fields = businessDetailsProblems(metadata);
@@ -394,7 +437,13 @@ async function siteInRequest(
  * crearla y al restaurarla (un negocio borrado no recupera sedes). Como en businessDeleteRule, el motivo
  * solo se le dice a quien puede administrar sedes ahí; a cualquier otro le responde Axeda (403 o 404).
  */
-async function siteBusinessRule(pool: pg.Pool, ax: Axeda, userId: string, path: string, body: unknown) {
+export async function siteBusinessRule(
+  pool: pg.Pool,
+  ax: Axeda,
+  userId: string,
+  path: string,
+  body: unknown,
+) {
   const site = await siteInRequest(pool, path, body);
   if (!site) return;
   const { companyId, businessId } = site;
@@ -450,7 +499,7 @@ async function siteBusinessRule(pool: pg.Pool, ax: Axeda, userId: string, path: 
  * solo quitar (baja el uso); y una persona más que marca asistencia debe caber en
  * `trabajadores_activos`. Se revisa después de GRANT_POLICY.
  */
-async function planRulesForGrant(
+export async function planRulesForGrant(
   pool: pg.Pool,
   path: keyof typeof GRANT_ROUTES,
   body: unknown,

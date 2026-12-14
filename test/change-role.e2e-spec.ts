@@ -11,6 +11,8 @@ import {
 
 let t: TestApp;
 let x: Tenants;
+/** Un negocio de la compañía A: el administrador de negocio y RH viven en un negocio (ADR 0033). */
+let businessA: string;
 
 type Assignment = { id: string; roleKey: string; scope: { type: string; id: string } };
 const changeRole = (by: TestUser, userId: string, body: object) =>
@@ -26,6 +28,9 @@ const newUser = (name: string, n: number) => createUser(t, name, { ip: `10.61.0.
 beforeAll(async () => {
   t = await startApp();
   x = await createTenants(t);
+  businessA = (
+    await t.auth.axeda.businesses.create(x.owner.actor, x.companyA.id, { slug: 'roles', name: 'Roles' })
+  ).id;
 });
 afterAll(async () => {
   await t?.close();
@@ -91,36 +96,36 @@ describe('Cambio de rol', () => {
     expect(await assignmentsOf(u.userId)).toHaveLength(2);
   });
 
-  it('cambia un rol de nivel compañía (de recursos humanos a administrador de negocio)', async () => {
+  it('cambia un rol de nivel negocio (de recursos humanos a administrador de negocio)', async () => {
     const u = await newUser('rolCompania', 9);
-    const created = await assign(u, x.roleId('hr'), { type: 'company', id: x.companyA.id });
+    const created = await assign(u, x.roleId('hr'), { type: 'business', id: businessA });
     const r = await changeRole(x.adminA, u.userId, {
       assignmentId: created.id,
       roleId: x.roleId('business-admin'),
     }).expect(200);
     expect(r.body.assignments).toEqual([
-      expect.objectContaining({ roleKey: 'business-admin', scope: { type: 'company', id: x.companyA.id } }),
+      expect.objectContaining({ roleKey: 'business-admin', scope: { type: 'business', id: businessA } }),
     ]);
   });
 
-  it('puede pasar a la persona a otro lugar: de trabajador en una sede a RH en toda la compañía', async () => {
+  it('puede pasar a la persona a otro lugar: de trabajador en una sede a RH de un negocio', async () => {
     const u = await newUser('rolAscenso', 10);
     const created = await assign(u, x.roleId('worker'), { type: 'site', id: x.siteA1.id });
     const r = await changeRole(x.adminA, u.userId, {
       assignmentId: created.id,
       roleId: x.roleId('hr'),
-      scope: { type: 'company', id: x.companyA.id },
+      scope: { type: 'business', id: businessA },
       reason: 'Pasa a recursos humanos',
     }).expect(200);
     expect(r.body.assignments).toEqual([
-      expect.objectContaining({ roleKey: 'hr', scope: { type: 'company', id: x.companyA.id } }),
+      expect.objectContaining({ roleKey: 'hr', scope: { type: 'business', id: businessA } }),
     ]);
     const audit = await as(t, x.adminA)
       .get(`/api/v1/companies/${x.companyA.id}/audit?action=employee.role.change&targetId=${u.userId}`)
       .expect(200);
     expect(audit.body[0]).toMatchObject({
       before: expect.objectContaining({ roleKey: 'worker', scopeType: 'site' }),
-      after: expect.objectContaining({ roleKey: 'hr', scopeType: 'company', scopeId: x.companyA.id }),
+      after: expect.objectContaining({ roleKey: 'hr', scopeType: 'business', scopeId: businessA }),
     });
   });
 
