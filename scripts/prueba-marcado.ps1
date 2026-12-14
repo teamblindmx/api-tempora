@@ -73,7 +73,7 @@ Write-Host "Compañía $($company.id)  Sede $($site.id)"
 
 Step '5. El dueño de la plataforma no ve datos de nómina: se da rol de administrador en SU compañía'
 Call Post '/api/auth/axeda/assignment/create' $admin @{
-  userId = $adminId; roleId = $role['company-admin']; scope = @{ type = 'company'; id = $company.id }
+  userId = $adminId; roleId = $role['owner']; scope = @{ type = 'company'; id = $company.id }
 } | Out-Null
 
 Step '6. Ubicación, radio y horario de la sede (08:00 a 17:00, hora de CDMX)'

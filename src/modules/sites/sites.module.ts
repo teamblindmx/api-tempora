@@ -20,8 +20,8 @@ const toDto = (s: SiteRow) => ({
 });
 
 /**
- * Datos de Tempora de las sedes. La sede se crea en Axeda (POST /api/auth/axeda/site/create) y aquí
- * se le pone ubicación y radio. Un líder de sede ve solo la suya; ajustar su ubicación, radio u horario
+ * Datos de Tempora de las sedes. La sede se crea con su líder (POST /businesses/:businessId/sites, ADR
+ * 0033) y aquí se le pone ubicación y radio. Un líder de sede ve solo la suya; ajustar su ubicación, radio u horario
  * (`site:manage`) es de los administradores, porque de eso depende la validez del registro de jornada.
  */
 @ApiTags('sedes')

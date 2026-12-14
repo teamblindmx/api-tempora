@@ -283,7 +283,7 @@ describe('Quién otorga qué (escalada lateral)', () => {
     await as(t, x.leaderA1)
       .post(
         '/api/auth/axeda/invitation/create',
-        invite(x.siteA1.id, 'company-admin', { email: 'x@example.com' }),
+        invite(x.siteA1.id, 'business-admin', { email: 'x@example.com' }),
       )
       .expect(403);
   });

@@ -254,8 +254,8 @@ export class PlatformService {
   }
 
   /**
-   * Pasa el rol de propietario a otro administrador de la compañía. El anterior se queda como
-   * administrador de compañía. Primero se otorga y luego se quita: si algo falla a medias, hay dos
+   * Pasa el rol de propietario a un administrador de negocio de la compañía. El anterior deja la compañía y
+   * conserva lo que tenga en negocios o sedes. Primero se otorga y luego se quita: si algo falla a medias, hay dos
    * propietarios y la orden repetida termina el trabajo.
    */
   async transferOwnership(
@@ -281,10 +281,10 @@ export class PlatformService {
     const actor = await this.platformActor();
     const scope = { type: 'company' as const, id: instance.companyId };
     const ownerRole = await this.roleId('owner');
-    const adminRole = await this.roleId('company-admin');
     await this.assignOnce(actor, target.id, ownerRole, scope);
+    // En la compañía solo existe el propietario (ADR 0033): el anterior conserva lo que tenga en negocios o
+    // sedes, pero deja la compañía.
     for (const p of previous) {
-      await this.assignOnce(actor, p.id, adminRole, scope);
       const { rows } = await this.auth.pool.query<{ id: string }>(
         `SELECT id FROM "axedaAssignment" WHERE "userId" = $1 AND "roleId" = $2 AND "scopeType" = 'company' AND "scopeId" = $3`,
         [p.id, ownerRole, instance.companyId],
@@ -388,14 +388,19 @@ export class PlatformService {
     }
   }
 
-  /** Propietarios y administradores de compañía vigentes. */
+  /**
+   * Quien puede recibir la propiedad: el propietario vigente y los administradores de los negocios de la
+   * compañía (en la compañía solo existe el propietario, ADR 0033).
+   */
   private async companyAdmins(companyId: string): Promise<AdminRow[]> {
     const { rows } = await this.auth.pool.query<AdminRow>(
       `SELECT u.id, u.name, u.email, u."phoneNumber", u.banned, bool_or(r.key = 'owner') AS owner
          FROM "axedaAssignment" a
          JOIN "axedaRole" r ON r.id = a."roleId"
          JOIN "user" u ON u.id = a."userId"
-        WHERE a."scopeType" = 'company' AND a."scopeId" = $1 AND r.key IN ('owner', 'company-admin')
+        WHERE ((a."scopeType" = 'company' AND a."scopeId" = $1 AND r.key = 'owner')
+            OR (a."scopeType" = 'business' AND r.key = 'business-admin' AND a."scopeId" IN
+                (SELECT id FROM "axedaBusiness" WHERE "companyId" = $1 AND "deletedAt" IS NULL)))
           AND (a."expiresAt" IS NULL OR a."expiresAt" > now())
         GROUP BY u.id
         ORDER BY bool_or(r.key = 'owner') DESC, u.name, u.id`,

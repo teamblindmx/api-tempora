@@ -67,7 +67,8 @@ export const TENANT_DATA_PERMISSIONS: ReadonlySet<Permission> = new Set([
 const P = PERMISSIONS;
 /** Todo menos pagar o cambiar el plan, que es del propietario. */
 const ADMIN_CATALOG = PERMISSION_CATALOG.filter((p) => p !== PERMISSIONS.subscriptionManage);
-const companyAdmin = [
+/** Lo que el propietario hace en toda su compañía, además de pagar el plan. */
+const companyWide = [
   ...ADMIN_CATALOG,
   'axeda:company:manage',
   'axeda:business:manage',
@@ -100,8 +101,12 @@ const leader = [
 
 /**
  * Roles gestionados en código; Axeda los sincroniza al arrancar. Son globales en Axeda y se asignan
- * en un alcance (compañía o negocio; sede cuando llegue alpha.2). El dueño de la plataforma es el
- * administrador global de Axeda (`npm run bootstrap:admin`), no un rol de aquí.
+ * en un alcance. El dueño de la plataforma es el administrador global de Axeda (`npm run bootstrap:admin`),
+ * no un rol de aquí.
+ *
+ * Jerarquía (ADR 0033): compañía → propietario; negocio → administrador de negocio y RH; sede → líder;
+ * y en la sede, trabajador y encargado. Cada rol vive solo en su nivel (ROLE_PLACES) y solo lo otorga o
+ * lo quita un nivel más alto (GRANT_POLICY). Todo negocio tiene un administrador y toda sede un líder.
  *
  * El líder invita y asigna en su sede (alta de empleados y encargado). Axeda solo exige que quien
  * otorga cubra los permisos del rol, así que un líder podría otorgar el rol de líder: lo impide
@@ -116,14 +121,11 @@ export const ROLES = {
   owner: {
     name: 'Propietario',
     description: 'Contrató el plan; solo la plataforma lo cambia (ADR 0022)',
-    permissions: [...companyAdmin, P.subscriptionManage],
-  },
-  'company-admin': {
-    name: 'Administrador de compañía',
-    permissions: companyAdmin,
+    permissions: [...companyWide, P.subscriptionManage],
   },
   'business-admin': {
     name: 'Administrador de negocio',
+    description: 'Ve y administra solo su negocio; lo nombra el propietario (ADR 0033)',
     permissions: [
       ...ADMIN_CATALOG.filter(
         (p) => p !== P.holidayManage && p !== P.settingsManage && p !== P.subscriptionRead,
@@ -135,11 +137,12 @@ export const ROLES = {
   },
   leader: {
     name: 'Líder',
+    description: 'Ve y administra solo su sede; lo nombra el administrador del negocio (ADR 0033)',
     permissions: [...leader, 'axeda:assignment:manage', 'axeda:invitation:manage'],
   },
   hr: {
     name: 'Recursos Humanos',
-    description: 'Decide las justificaciones en disputa (regla 12, ADR 0019)',
+    description: 'Recursos Humanos de un negocio; lo nombra el propietario (ADR 0019, ADR 0033)',
     permissions: [P.siteRead, P.employeeRead, P.attendanceRead, P.justificationArbitrate, P.reportExport],
   },
   worker: { name: 'Trabajador', permissions: [P.attendanceMark, P.justificationWrite] },
@@ -156,16 +159,36 @@ export type RoleKey = keyof typeof ROLES;
 export type GrantLevel = 'site' | 'business' | 'company' | 'global';
 
 /**
- * Quién puede otorgar cada rol, además de lo que exige Axeda (tener el permiso y cubrir el rol).
- * Un líder (autoridad de sede) solo otorga trabajador y encargado; un administrador de negocio,
- * hasta líder y administrador de negocio; un administrador de compañía, cualquiera.
+ * Quién puede otorgar o quitar cada rol, además de lo que exige Axeda (tener el permiso y cubrir el rol):
+ * solo un nivel más alto que el del rol (ADR 0033). El líder (sede) otorga trabajador y encargado; el
+ * administrador de negocio, además, líder; el propietario (compañía), además, administrador de negocio y RH.
+ * Al propietario solo lo cambia la plataforma.
  */
 export const GRANT_POLICY: Record<RoleKey, GrantLevel> = {
   owner: 'global',
   worker: 'site',
   'acting-leader': 'site',
   leader: 'business',
-  hr: 'business',
-  'business-admin': 'business',
-  'company-admin': 'company',
+  hr: 'company',
+  'business-admin': 'company',
 };
+
+export type PlaceType = 'company' | 'business' | 'site';
+
+/**
+ * En qué lugar se da cada rol (ADR 0033). El administrador de negocio y RH quedan ligados a un negocio, y el
+ * líder a una sede: así cada uno ve solo lo suyo. Un rol que no declara Tempora no se otorga por aquí.
+ */
+export const ROLE_PLACES: Record<RoleKey, readonly PlaceType[]> = {
+  owner: ['company'],
+  'business-admin': ['business'],
+  hr: ['business'],
+  leader: ['site'],
+  worker: ['site'],
+  'acting-leader': ['site'],
+};
+
+/** El rol que todo negocio y toda sede deben tener siempre, al menos en una persona (ADR 0033). */
+export const PLACE_HEAD = { business: 'business-admin', site: 'leader' } as const satisfies Partial<
+  Record<PlaceType, RoleKey>
+>;

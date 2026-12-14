@@ -5,7 +5,14 @@ import { createZodDto, ZodResponse } from 'nestjs-zod';
 import { z } from 'zod';
 import { AUTH, type AuthService } from '../../auth/auth.js';
 import { canGrant, grantorLevel } from '../../auth/grant-policy.js';
-import { GRANT_POLICY, type GrantLevel, PERMISSIONS, ROLES, type RoleKey } from '../../auth/permissions.js';
+import {
+  GRANT_POLICY,
+  type GrantLevel,
+  PERMISSIONS,
+  ROLE_PLACES,
+  ROLES,
+  type RoleKey,
+} from '../../auth/permissions.js';
 import { RequirePermission } from '../../auth/require-permission.decorator.js';
 import type { RequestContext } from '../../tenancy/request-context.js';
 
@@ -29,9 +36,9 @@ const ORDER: readonly GrantLevel[] = ['site', 'business', 'company', 'global'];
  * Roles que se otorgan por invitación o asignación. Quedan fuera `acting-leader` (se designa en
  * /sites/:siteId/acting-leaders, ADR 0019) y `owner` (solo la plataforma, ADR 0022).
  */
-const KEYS = (
-  ['worker', 'leader', 'hr', 'business-admin', 'company-admin'] as const satisfies readonly RoleKey[]
-).toSorted((a, b) => ORDER.indexOf(GRANT_POLICY[a]) - ORDER.indexOf(GRANT_POLICY[b]));
+const KEYS = (['worker', 'leader', 'hr', 'business-admin'] as const satisfies readonly RoleKey[]).toSorted(
+  (a, b) => ORDER.indexOf(GRANT_POLICY[a]) - ORDER.indexOf(GRANT_POLICY[b]),
+);
 
 /**
  * Qué roles puede otorgar quien consulta en un lugar. Es el mismo criterio que aplica el servidor al
@@ -56,7 +63,8 @@ class AssignableRolesService {
     const principal = { userId };
     const scopes = await axeda.scopesFor(principal, 'axeda:assignment:manage');
     const level = grantorLevel(scopes, target);
-    const candidates = KEYS.filter((key) => canGrant(level, [key]));
+    // Solo los roles de este nivel (ADR 0033): en un negocio, administrador y RH; en una sede, líder y trabajador.
+    const candidates = KEYS.filter((key) => ROLE_PLACES[key].includes(type) && canGrant(level, [key]));
     // Axeda deja otorgar un rol solo a quien cubre todos sus permisos en ese lugar.
     const covered: RoleKey[] = [];
     for (const key of candidates) {

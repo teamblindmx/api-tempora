@@ -175,18 +175,14 @@ describe('Límites del plan en las rutas de Axeda', () => {
       await t.auth.axeda.businesses.create(owner.actor, companyId, { slug: 'obras', name: 'Obras' })
     ).id;
   });
+  /** Una sede nueva del negocio, con el propietario de líder (ADR 0033). */
+  const newSite = (name: string) =>
+    as(t, owner).post(`/api/v1/businesses/${businessId}/sites`, { name, leaderUserId: owner.userId });
 
   it('sedes_activas: la primera sede sí, la segunda no', async () => {
-    const ok = await as(t, owner)
-      .post('/api/auth/axeda/site/create', { companyId, businessId, slug: 'obra-1', name: 'Obra 1' })
-      .expect(200);
+    const ok = await newSite('Obra 1').expect(201);
     siteId = ok.body.id;
-    const r = await as(t, owner).post('/api/auth/axeda/site/create', {
-      companyId,
-      businessId,
-      slug: 'obra-2',
-      name: 'Obra 2',
-    });
+    const r = await newSite('Obra 2');
     expect(r.status).toBe(403);
     expect(r.body.code).toBe('TEMPORA_PLAN_LIMIT');
   });
@@ -207,7 +203,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
     await as(t, owner)
       .post('/api/auth/axeda/invitation/create', {
         email: `rh.${Date.now()}@example.com`,
-        scope: { type: 'company', id: companyId },
+        scope: { type: 'business', id: businessId },
         roleIds: [x.roleId('hr')],
       })
       .expect(200);
@@ -227,12 +223,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
       })
       .expect(200);
     expect(off.body.status).toBe('inactive');
-    const full = await as(t, owner).post('/api/auth/axeda/site/create', {
-      companyId,
-      businessId,
-      slug: 'obra-2',
-      name: 'Obra 2',
-    });
+    const full = await newSite('Obra 2');
     expect(full.status).toBe(403);
     await as(t, owner)
       .post('/api/auth/axeda/site/set-status', {
@@ -246,9 +237,7 @@ describe('Límites del plan en las rutas de Axeda', () => {
     await as(t, owner)
       .post('/api/auth/axeda/site/delete', { id: siteId, version: await siteVersion(siteId) })
       .expect(200);
-    const other = await as(t, owner)
-      .post('/api/auth/axeda/site/create', { companyId, businessId, slug: 'obra-2', name: 'Obra 2' })
-      .expect(200);
+    const other = await newSite('Obra 2').expect(201);
     const r = await as(t, owner).post('/api/auth/axeda/site/restore', {
       id: siteId,
       version: await siteVersion(siteId),
@@ -298,11 +287,10 @@ describe('Foto de derechos y acceso', () => {
     const r = await as(t, owner).put(`/api/v1/companies/${companyId}/settings`, { payrollWeekStart: 1 });
     expect(r.status).toBe(402);
     expect(r.body.code).toBe('TEMPORA_READ_ONLY');
-    // Ni invitar por Axeda.
-    const inv = await as(t, owner).post('/api/auth/axeda/business/create', {
-      companyId,
-      slug: 'b',
+    // Ni crear un negocio.
+    const inv = await as(t, owner).post(`/api/v1/companies/${companyId}/businesses`, {
       name: 'B',
+      adminUserId: owner.userId,
     });
     expect(inv.status).toBe(402);
     // Ni cambiar, desactivar o borrar una sede que ya existe.
@@ -552,13 +540,17 @@ describe('Mi suscripción (contrato v1.1 a v1.5)', () => {
 describe('Soporte desde la plataforma', () => {
   let admin2: TestUser;
 
-  it('lista los admins y transfiere la propiedad; el anterior queda como administrador', async () => {
+  it('lista los admins (propietario y administradores de negocio) y transfiere la propiedad', async () => {
     admin2 = await signInByPhone(t, '+523377770001');
+    const business = await t.auth.axeda.businesses.create(owner.actor, companyId, {
+      slug: 'soporte',
+      name: 'Soporte',
+    });
     await as(t, owner)
       .post('/api/auth/axeda/assignment/create', {
         userId: admin2.userId,
-        roleId: x.roleId('company-admin'),
-        scope: { type: 'company', id: companyId },
+        roleId: x.roleId('business-admin'),
+        scope: { type: 'business', id: business.id },
       })
       .expect(200);
     const list = await signed('GET', `/internal/gg/v1/instancias/${tenantId}/admins`).expect(200);
@@ -585,8 +577,9 @@ describe('Soporte desde la plataforma', () => {
     );
     expect(again.body.anterior).toBeNull();
 
-    // El anterior sigue administrando, pero ya no paga ni puede quitarle el rol al nuevo propietario.
-    await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(200);
+    // En la compañía solo hay un propietario (ADR 0033): el anterior la deja, ya no paga ni puede quitarle el
+    // rol al nuevo.
+    await as(t, owner).get(`/api/v1/companies/${companyId}/subscription`).expect(403);
     await as(t, owner)
       .post(`/api/v1/companies/${companyId}/subscription/checkout`, { kind: 'portal' })
       .expect(403);

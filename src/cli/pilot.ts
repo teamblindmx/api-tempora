@@ -16,7 +16,7 @@ const slug = z
 const named = z.object({ slug, name: z.string().trim().min(1).max(120) });
 
 /** Roles que se dan desde este comando. El encargado lo da el líder desde la app (después del 1 de enero). */
-const PILOT_ROLES = ['company-admin', 'business-admin', 'leader', 'worker'] as const satisfies RoleKey[];
+const PILOT_ROLES = ['business-admin', 'leader', 'worker'] as const satisfies RoleKey[];
 type PilotRole = (typeof PILOT_ROLES)[number];
 
 const PersonSchema = z
@@ -160,7 +160,6 @@ export async function setupPilot(
     return r.id;
   };
   const scopeOf = (role: PilotRole): AssignmentScope => {
-    if (role === 'company-admin') return { type: 'company', id: companyId };
     if (role === 'business-admin') return { type: 'business', id: businessId };
     return { type: 'site', id: siteId };
   };

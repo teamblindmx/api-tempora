@@ -106,7 +106,7 @@ describe('Alta del piloto', () => {
       holidayYears: [2026, 2027],
       invitationTtlHours: 168,
       people: [
-        { email: adminEmail, role: 'company-admin' },
+        { email: adminEmail, role: 'business-admin' },
         { email: lider.email.toUpperCase(), role: 'leader' },
         { phoneNumber: phone, role: 'worker' },
       ],

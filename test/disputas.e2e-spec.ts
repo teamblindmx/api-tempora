@@ -343,7 +343,7 @@ describe('Cambio de sede (regla 14)', () => {
     const boss = await createUser(t, 'Jefa', { ip: '10.10.0.9' });
     await t.auth.axeda.assignments.assign(x.owner.actor, {
       userId: boss.userId,
-      roleId: x.roleId('company-admin'),
+      roleId: x.roleId('owner'),
       scope: { type: 'company', id: x.companyA.id },
     });
     const profile = `/api/v1/companies/${x.companyA.id}/employees/${boss.userId}`;
@@ -364,7 +364,7 @@ describe('Cambio de sede (regla 14)', () => {
     const moved = await as(t, x.adminA).get(profile).expect(200);
     expect(moved.body.profile.siteId).toBe(x.siteA2.id);
     // Su rol de compañía sigue igual.
-    expect(moved.body.assignments).toEqual([expect.objectContaining({ roleKey: 'company-admin' })]);
+    expect(moved.body.assignments).toEqual([expect.objectContaining({ roleKey: 'owner' })]);
   });
 
   it('con una jornada abierta no se mueve: primero se registra su salida', async () => {

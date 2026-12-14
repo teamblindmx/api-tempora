@@ -87,7 +87,7 @@ $site = Call Post '/api/auth/axeda/site/create' $admin @{ companyId = $company.i
 $roles = (Call Get '/api/auth/axeda/role/list?limit=100' $admin).items
 $role = @{}; foreach ($r in $roles) { $role[$r.key] = $r.id }
 Call Post '/api/auth/axeda/assignment/create' $admin @{
-  userId = $adminId; roleId = $role['company-admin']; scope = @{ type = 'company'; id = $company.id }
+  userId = $adminId; roleId = $role['owner']; scope = @{ type = 'company'; id = $company.id }
 } | Out-Null
 # Los push de cada aviso van a quien está asignado EN la sede (líder o encargado), no a los
 # administradores de toda la compañía (ADR 0021).

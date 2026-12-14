@@ -26,10 +26,11 @@ if (config.NODE_ENV === 'production') {
 
 const USERS = [
   { key: 'owner', name: 'Dueña Plataforma' },
-  { key: 'admin', name: 'Ana Administradora' },
+  { key: 'admin', name: 'Ana Propietaria' },
   { key: 'negocio', name: 'Nico Negocio' },
   { key: 'rh', name: 'Rita Recursos Humanos' },
   { key: 'lider', name: 'Luis Líder' },
+  { key: 'lider2', name: 'Lola Líder' },
   { key: 'trabajador', name: 'Tania Trabajadora' },
   { key: 'trabajador2', name: 'Teo Trabajador' },
   { key: 'trabajador3', name: 'Dani Trabajador' },
@@ -120,10 +121,12 @@ try {
       if (!isAxedaError(e, 'AXEDA_ASSIGNMENT_EXISTS')) throw e;
     }
   };
-  await give('admin', 'company-admin', { type: 'company', id: a.companyId });
+  // Jerarquía (ADR 0033): propietaria de la compañía; el negocio con su administrador y RH; cada sede con su líder.
+  await give('admin', 'owner', { type: 'company', id: a.companyId });
   await give('negocio', 'business-admin', { type: 'business', id: a.businessId });
   await give('rh', 'hr', { type: 'business', id: a.businessId });
   await give('lider', 'leader', { type: 'site', id: a.siteId });
+  await give('lider2', 'leader', { type: 'site', id: b.siteId });
   await give('trabajador', 'worker', { type: 'site', id: a.siteId });
   await give('trabajador2', 'worker', { type: 'site', id: a.siteId });
 
