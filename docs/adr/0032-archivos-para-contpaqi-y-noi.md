@@ -40,6 +40,10 @@ empleado se identifica por su número en el sistema, que Tempora no tenía.
   (NumTrabajador, Fecha, Dias, Clave), "Totales", "Revisar" y "Claves".
 - "Revisar" lista quien no tiene número de empleado, justificaciones sin decidir, jornadas sin salida y
   jornadas por revisar. Queda en la auditoría (`attendance.export` con `format: contpaqi|noi`).
+- **Resumen antes de descargar**: `GET {sites|businesses|companies}/:id/attendance/export/preview?from&to`
+  (`report:export`, hasta 62 días) devuelve personas, jornadas, las ocho incidencias sumadas (días u horas)
+  y lo de "Revisar" con su tipo (`no-code`, `pending-justification`, `open-record`, `review`) y sus días.
+  No genera archivo ni deja rastro en la auditoría.
 
 ## Consecuencias
 

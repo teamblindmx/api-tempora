@@ -19,6 +19,7 @@ import {
   CalendarDto,
   CalendarQueryDto,
   DayQueryDto,
+  ExportPreviewDto,
   ExportQueryDto,
   PayrollExportQueryDto,
   ManualCheckInDto,
@@ -121,7 +122,15 @@ class LeaderController {
     return xlsxResponse(await this.exports.xlsx(query.from, query.to));
   }
 
-  /** Lo mismo en PDF, para imprimir y firmar (ADR 0020). */
+  /** El periodo antes de descargar: personas, jornadas, incidencias sumadas y lo que falta revisar. */
+  @Get('export/preview')
+  @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
+  @ZodResponse({ type: ExportPreviewDto })
+  preview(@Param('siteId') _siteId: string, @Query() query: ExportQueryDto) {
+    return this.payroll.preview(query.from, query.to);
+  }
+
+  /** Incidencias para CONTPAQi Nóminas o Aspel NOI (ADR 0032). */
   @Get('export/payroll')
   @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
   @XlsxDocs()
@@ -150,6 +159,21 @@ class ExportController {
    * Incidencias del periodo para el sistema de nómina (ADR 0032): `?system=contpaqi` (CONTPAQi Nóminas) o
    * `noi` (Aspel NOI), con el número de empleado y las claves de la compañía. Hasta 62 días.
    */
+  @Get('businesses/:businessId/attendance/export/preview')
+  @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
+  @ZodResponse({ type: ExportPreviewDto })
+  businessPreview(@Param('businessId') _businessId: string, @Query() query: ExportQueryDto) {
+    return this.payroll.preview(query.from, query.to);
+  }
+
+  /** El periodo antes de descargar, de toda la compañía. */
+  @Get('companies/:companyId/attendance/export/preview')
+  @RequirePermission(PERMISSIONS.reportExport, { company: 'companyId' })
+  @ZodResponse({ type: ExportPreviewDto })
+  companyPreview(@Param('companyId') _companyId: string, @Query() query: ExportQueryDto) {
+    return this.payroll.preview(query.from, query.to);
+  }
+
   @Get('businesses/:businessId/attendance/export/payroll')
   @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
   @XlsxDocs()

@@ -842,6 +842,42 @@ export class PayrollExportQueryDto extends createZodDto(
   }),
 ) {}
 
+const IncidenceTotals = z.object({
+  /** Días. */
+  absence: z.number(),
+  justifiedAbsence: z.number(),
+  late: z.number(),
+  /** Horas, con dos decimales. */
+  overtimeDouble: z.number(),
+  overtimeTriple: z.number(),
+  /** Días. */
+  sundayPremium: z.number(),
+  restWorked: z.number(),
+  holidayWorked: z.number(),
+});
+
+/** El periodo antes de descargar: lo que llevan los archivos de nómina, sumado, y lo que falta revisar. */
+export class ExportPreviewDto extends createZodDto(
+  z.object({
+    from: z.string(),
+    to: z.string(),
+    /** Personas del alcance: las que están en sus sedes y las que tienen jornadas en el periodo. */
+    people: z.number().int(),
+    /** Jornadas del periodo. */
+    records: z.number().int(),
+    totals: IncidenceTotals,
+    /** Lo que conviene resolver antes de importar, por persona. */
+    warnings: z.array(
+      z.object({
+        kind: z.enum(['no-code', 'pending-justification', 'open-record', 'review']),
+        name: z.string(),
+        siteName: z.string(),
+        dates: z.array(z.string()),
+      }),
+    ),
+  }),
+) {}
+
 const OvertimeTotalsSchema = z.object({
   /** Todo lo trabajado después del cierre oficial, autorizado o no (se paga igual). */
   extraMinutes: z.number().int(),

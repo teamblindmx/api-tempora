@@ -37,11 +37,27 @@ export interface PayrollPerson {
   incidences: Incidence[];
 }
 
+/** Qué falta: número de empleado, justificaciones sin decidir, jornadas sin salida o por revisar. */
+export type PayrollWarningKind = 'no-code' | 'pending-justification' | 'open-record' | 'review';
+
 /** Lo que conviene revisar antes de importar. */
 export interface PayrollWarning {
+  kind: PayrollWarningKind;
   name: string;
   siteName: string;
+  /** Los días a los que se refiere ("YYYY-MM-DD"); vacío si es de la persona. */
+  dates: string[];
   text: string;
+}
+
+/** Lo que hay en el periodo antes de descargar: personas, jornadas, incidencias sumadas y qué revisar. */
+export interface PayrollPreview {
+  from: string;
+  to: string;
+  people: number;
+  records: number;
+  totals: Record<IncidenceType, number>;
+  warnings: Omit<PayrollWarning, 'text'>[];
 }
 
 /**
@@ -71,6 +87,34 @@ export class PayrollExportService {
       buffer,
       fileName: `tempora-${system}-${from}-a-${to}.xlsx`,
       rows: people.reduce((n, p) => n + p.incidences.length, 0),
+    };
+  }
+
+  /**
+   * El resumen del periodo, sin archivo y sin dejar rastro en la auditoría (no sale ningún archivo): lo mismo
+   * que llevan los archivos de nómina, sumado, y lo que falta antes de importar.
+   */
+  async preview(from: string, to: string): Promise<PayrollPreview> {
+    const { people, warnings, records } = await this.incidences(from, to);
+    const sums = totalsOf(people.flatMap((p) => p.incidences));
+    const total = (t: IncidenceType) => sums.get(t) ?? 0;
+    const totals: Record<IncidenceType, number> = {
+      absence: total('absence'),
+      justifiedAbsence: total('justifiedAbsence'),
+      late: total('late'),
+      overtimeDouble: total('overtimeDouble'),
+      overtimeTriple: total('overtimeTriple'),
+      sundayPremium: total('sundayPremium'),
+      restWorked: total('restWorked'),
+      holidayWorked: total('holidayWorked'),
+    };
+    return {
+      from,
+      to,
+      people: people.length,
+      records,
+      totals,
+      warnings: warnings.map(({ kind, name, siteName, dates }) => ({ kind, name, siteName, dates })),
     };
   }
 
@@ -186,8 +230,10 @@ export class PayrollExportService {
       people.push({ userId, name, code, siteName, incidences });
       if (!code && incidences.length > 0) {
         warnings.push({
+          kind: 'no-code',
           name,
           siteName,
+          dates: [],
           text: 'No tiene número de empleado en nómina: captúralo en su ficha.',
         });
       }
@@ -199,8 +245,10 @@ export class PayrollExportService {
         .map(([k]) => k.split('|')[1]!);
       if (pending.length > 0) {
         warnings.push({
+          kind: 'pending-justification',
           name,
           siteName,
+          dates: pending.toSorted(),
           text: `Justificaciones sin decidir (${pending.toSorted().join(', ')}): cuentan como falta o retardo hasta que se aprueben.`,
         });
       }
@@ -210,21 +258,25 @@ export class PayrollExportService {
       // La jornada de hoy aún puede cerrarse: no se avisa.
       if (r.record.status !== 'closed' && r.record.workDate < localDate(now, r.timezone)) {
         warnings.push({
+          kind: 'open-record',
           name: r.name,
           siteName: r.siteName,
+          dates: [r.record.workDate],
           text: `Jornada del ${r.record.workDate} sin salida.`,
         });
       } else if (p.length > 0) {
         warnings.push({
+          kind: 'review',
           name: r.name,
           siteName: r.siteName,
+          dates: [r.record.workDate],
           text: `Jornada del ${r.record.workDate} por revisar.`,
         });
       }
     }
     people.sort((a, b) => a.siteName.localeCompare(b.siteName, 'es') || a.name.localeCompare(b.name, 'es'));
     warnings.sort((a, b) => a.siteName.localeCompare(b.siteName, 'es') || a.name.localeCompare(b.name, 'es'));
-    return { people, warnings, codes, title: g.title };
+    return { people, warnings, codes, title: g.title, records: g.rows.length };
   }
 
   /** Sedes configuradas del alcance que siguen vivas en Axeda. */

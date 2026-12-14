@@ -145,3 +145,42 @@ describe('Archivos para el sistema de nómina', () => {
     await payroll(x.adminA, 'sap').expect(400);
   });
 });
+
+describe('Resumen del periodo antes de descargar', () => {
+  const preview = (u: TestUser, path = `/api/v1/sites/${site()}/attendance/export/preview`) =>
+    as(t, u).get(`${path}?from=2026-12-07&to=2026-12-11`);
+
+  it('suma lo que llevan los archivos de nómina y dice qué falta, sin dejarlo en la auditoría', async () => {
+    const exports = async () =>
+      ((await as(t, x.adminA).get(company('/audit?action=attendance.export')).expect(200)).body as unknown[])
+        .length;
+    const before = await exports();
+    const r = await preview(x.adminA, company('/attendance/export/preview')).expect(200);
+    expect(r.body).toMatchObject({ from: '2026-12-07', to: '2026-12-11', records: 1 });
+    expect(r.body.people).toBeGreaterThanOrEqual(1);
+    expect(r.body.totals).toMatchObject({ absence: 3, late: 1, overtimeDouble: 2, overtimeTriple: 0 });
+    // Ana ya tiene número de empleado: no aparece como pendiente.
+    expect(r.body.warnings).not.toContainEqual(expect.objectContaining({ kind: 'no-code', name: 'Ana' }));
+    expect(await exports()).toBe(before);
+  });
+
+  it('avisa de quien no tiene número de empleado', async () => {
+    await as(t, x.adminA)
+      .put(company(`/employees/${ana.userId}`), { payrollCode: null })
+      .expect(200);
+    const r = await preview(x.adminA).expect(200);
+    expect(r.body.warnings).toContainEqual(
+      expect.objectContaining({ kind: 'no-code', name: 'Ana', dates: [] }),
+    );
+    await as(t, x.adminA)
+      .put(company(`/employees/${ana.userId}`), { payrollCode: 'E-001' })
+      .expect(200);
+  });
+
+  it('solo quien exporta reportes; el rango tiene hasta 62 días', async () => {
+    await preview(x.leaderA1).expect(403);
+    await as(t, x.adminA)
+      .get(company('/attendance/export/preview?from=2026-10-01&to=2026-12-11'))
+      .expect(422);
+  });
+});
