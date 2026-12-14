@@ -1,6 +1,6 @@
 # ADR 0015: Corrección de horas, revisión de jornadas y avisos al líder
 
-- Estado: aceptada (implementada y cubierta por las pruebas e2e)
+- Estado: aceptada (implementada y cubierta por las pruebas e2e); el límite de 31 días, reemplazado por el ADR 0036
 - Fecha: 2026-11-23
 
 ## Contexto
