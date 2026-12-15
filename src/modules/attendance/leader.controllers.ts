@@ -21,12 +21,14 @@ import {
   DayQueryDto,
   ExportPreviewDto,
   ExportQueryDto,
+  HoursSummaryDto,
   PayrollExportQueryDto,
   ManualCheckInDto,
   ManualCheckOutDto,
   SiteDayDto,
 } from './attendance.schemas.js';
 import { ExportService, PDF_TYPE, XLSX_TYPE } from './export.service.js';
+import { HoursService } from './hours.service.js';
 import { LeaderService } from './leader.service.js';
 import { PayrollExportService } from './payroll-export.service.js';
 
@@ -66,6 +68,7 @@ class LeaderController {
     private readonly leader: LeaderService,
     private readonly exports: ExportService,
     private readonly payroll: PayrollExportService,
+    private readonly hoursSummary: HoursService,
   ) {}
 
   /** Quién llegó y quién falta en la sede (hoy, o `?date=YYYY-MM-DD`), con las salidas pendientes. */
@@ -130,6 +133,14 @@ class LeaderController {
     return this.payroll.preview(query.from, query.to);
   }
 
+  /** Horas del periodo en la sede: trabajadas, normales y extra, por equipo y por persona. */
+  @Get('hours')
+  @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
+  @ZodResponse({ type: HoursSummaryDto })
+  hours(@Param('siteId') _siteId: string, @Query() query: ExportQueryDto) {
+    return this.hoursSummary.summary(query.from, query.to);
+  }
+
   /** Incidencias para CONTPAQi Nóminas o Aspel NOI (ADR 0032). */
   @Get('export/payroll')
   @RequirePermission(PERMISSIONS.reportExport, { site: 'siteId' })
@@ -153,6 +164,7 @@ class ExportController {
   constructor(
     private readonly exports: ExportService,
     private readonly payroll: PayrollExportService,
+    private readonly hoursSummary: HoursService,
   ) {}
 
   /**
@@ -164,6 +176,22 @@ class ExportController {
   @ZodResponse({ type: ExportPreviewDto })
   businessPreview(@Param('businessId') _businessId: string, @Query() query: ExportQueryDto) {
     return this.payroll.preview(query.from, query.to);
+  }
+
+  /** Horas del periodo en las sedes del negocio, por sede, equipo y persona. */
+  @Get('businesses/:businessId/attendance/hours')
+  @RequirePermission(PERMISSIONS.reportExport, { business: 'businessId' })
+  @ZodResponse({ type: HoursSummaryDto })
+  businessHours(@Param('businessId') _businessId: string, @Query() query: ExportQueryDto) {
+    return this.hoursSummary.summary(query.from, query.to);
+  }
+
+  /** Horas del periodo en toda la compañía, por sede, equipo y persona. */
+  @Get('companies/:companyId/attendance/hours')
+  @RequirePermission(PERMISSIONS.reportExport, { company: 'companyId' })
+  @ZodResponse({ type: HoursSummaryDto })
+  companyHours(@Param('companyId') _companyId: string, @Query() query: ExportQueryDto) {
+    return this.hoursSummary.summary(query.from, query.to);
   }
 
   /** El periodo antes de descargar, de toda la compañía. */

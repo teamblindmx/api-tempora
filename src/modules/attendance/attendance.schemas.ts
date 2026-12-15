@@ -878,6 +878,59 @@ export class ExportPreviewDto extends createZodDto(
   }),
 ) {}
 
+// ---------------------------------------------------------------------------------------------
+// Concentrado de horas del periodo (apartado Horas del gestor). Solo minutos y días, nunca dinero.
+
+const int = z.number().int();
+const HoursCountsSchema = z.object({
+  /** Jornadas con entrada. */
+  records: int,
+  workedMinutes: int,
+  /** Trabajadas menos extra. */
+  normalMinutes: int,
+  /** Después del cierre oficial del turno, autorizadas o no: dobles más triples (regla 15). */
+  extraMinutes: int,
+  doubleMinutes: int,
+  tripleMinutes: int,
+  /** De las extra, las que no tenían autorización. */
+  unauthorizedMinutes: int,
+  /** Días laborables sin jornada ni comisión, sin justificación aprobada. */
+  absences: int,
+  justifiedAbsences: int,
+  /** Retardos sin justificación aprobada. */
+  late: int,
+  sundays: int,
+  restWorked: int,
+  holidaysWorked: int,
+  commissionMinutes: int,
+});
+const HoursTotalsSchema = HoursCountsSchema.extend({ people: int });
+
+export class HoursSummaryDto extends createZodDto(
+  z.object({
+    from: z.string(),
+    to: z.string(),
+    totals: HoursTotalsSchema,
+    /** De la sede con más horas a la de menos. */
+    sites: z.array(
+      HoursTotalsSchema.extend({
+        siteId: z.string(),
+        siteName: z.string(),
+        /** Por equipo, si la sede los usa; crewId null es quien no está en ninguno. */
+        byCrew: z.array(HoursTotalsSchema.extend({ crewId: z.string().nullable(), name: z.string() })),
+        /** De más horas extra a menos. */
+        byPerson: z.array(
+          HoursCountsSchema.extend({
+            userId: z.string(),
+            name: z.string(),
+            crewId: z.string().nullable(),
+          }),
+        ),
+      }),
+    ),
+  }),
+) {}
+
 const OvertimeTotalsSchema = z.object({
   /** Todo lo trabajado después del cierre oficial, autorizado o no (se paga igual). */
   extraMinutes: z.number().int(),

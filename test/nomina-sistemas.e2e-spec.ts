@@ -184,3 +184,33 @@ describe('Resumen del periodo antes de descargar', () => {
       .expect(422);
   });
 });
+
+describe('Concentrado de horas', () => {
+  const hours = (u: TestUser, path = company('/attendance/hours')) =>
+    as(t, u).get(`${path}?from=2026-12-07&to=2026-12-11`);
+
+  it('suma trabajadas, normales y extra por sede y por persona, con faltas y retardos', async () => {
+    const r = await hours(x.adminA).expect(200);
+    // Ana: de 08:20 a 19:00 son 640 minutos; 120 después de las 17:00, sin autorización, todas dobles.
+    const ana_ = { workedMinutes: 640, normalMinutes: 520, extraMinutes: 120, doubleMinutes: 120 };
+    expect(r.body).toMatchObject({ from: '2026-12-07', to: '2026-12-11' });
+    expect(r.body.totals).toMatchObject({
+      ...ana_,
+      records: 1,
+      tripleMinutes: 0,
+      unauthorizedMinutes: 120,
+      absences: 3,
+      late: 1,
+    });
+    const a1 = r.body.sites.find((s: { siteId: string }) => s.siteId === site());
+    expect(a1).toMatchObject({ ...ana_, absences: 3, late: 1, byCrew: [] });
+    expect(a1.byPerson[0]).toMatchObject({ userId: ana.userId, name: 'Ana', crewId: null, ...ana_ });
+  });
+
+  it('la sede ve lo suyo; solo quien exporta reportes; hasta 62 días', async () => {
+    const r = await hours(x.adminA, `/api/v1/sites/${site()}/attendance/hours`).expect(200);
+    expect(r.body.sites.map((s: { siteId: string }) => s.siteId)).toEqual([site()]);
+    await hours(x.leaderA1).expect(403);
+    await as(t, x.adminA).get(company('/attendance/hours?from=2026-10-01&to=2026-12-11')).expect(422);
+  });
+});
