@@ -286,6 +286,7 @@ export class ExportService {
         const date = fromDate(c.workDate);
         const shift = shiftOf(c.site);
         return {
+          siteId: c.siteId,
           siteName: siteNames.get(c.siteId) ?? c.siteId,
           name: people.get(c.userId)?.name ?? c.userId,
           userId: c.userId,

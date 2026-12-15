@@ -61,6 +61,7 @@ describe('summarizePeople', () => {
     ];
     const [ana, beto] = summarizePeople(rows, [
       {
+        siteId: 's2',
         siteName: 'Guadalajara',
         name: 'Beto',
         userId: 'b',

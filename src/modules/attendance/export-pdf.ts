@@ -23,6 +23,7 @@ export interface ExportRow {
 
 /** Un día en comisión, con o sin jornada marcada (regla 11). */
 export interface ExportCommission {
+  siteId: string;
   siteName: string;
   name: string;
   userId: string;

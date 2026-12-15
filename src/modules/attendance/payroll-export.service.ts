@@ -33,6 +33,8 @@ export interface PayrollPerson {
   userId: string;
   name: string;
   code: string | null;
+  /** Su sede de hoy (donde cuentan sus faltas); null si solo tiene jornadas en el periodo. */
+  siteId: string | null;
   siteName: string;
   incidences: Incidence[];
 }
@@ -227,7 +229,7 @@ export class PayrollExportService {
       }
       const code = codeOf.get(userId) ?? null;
       const incidences = incidencesOf(days);
-      people.push({ userId, name, code, siteName, incidences });
+      people.push({ userId, name, code, siteId: site?.id ?? null, siteName, incidences });
       if (!code && incidences.length > 0) {
         warnings.push({
           kind: 'no-code',
@@ -276,7 +278,15 @@ export class PayrollExportService {
     }
     people.sort((a, b) => a.siteName.localeCompare(b.siteName, 'es') || a.name.localeCompare(b.name, 'es'));
     warnings.sort((a, b) => a.siteName.localeCompare(b.siteName, 'es') || a.name.localeCompare(b.name, 'es'));
-    return { people, warnings, codes, title: g.title, records: g.rows.length };
+    return {
+      people,
+      warnings,
+      codes,
+      title: g.title,
+      records: g.rows.length,
+      rows: g.rows,
+      commissionRows: g.commissionRows,
+    };
   }
 
   /** Sedes configuradas del alcance que siguen vivas en Axeda. */
